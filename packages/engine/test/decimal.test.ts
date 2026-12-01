@@ -73,7 +73,7 @@ describe('regression: units and functions keep working', () => {
   ]);
 });
 
-describe('D6 performance: exact math stays fast', () => {
+describe('performance: exact math stays fast', () => {
   it('evaluates a 1,000-line document in under 100 ms', () => {
     const doc = Array.from({ length: 1000 }, (_, i) => `x${i} = ${i},5 € * 1,19 + 3 %`).join('\n');
     evaluateDocument(doc); // warm-up
