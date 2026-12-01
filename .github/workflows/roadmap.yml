@@ -138,7 +138,7 @@ jobs:
           node .github/scripts/claude-with-limit.mjs run "$(cat "$P")" \
             --model "${{ steps.pick.outputs.model }}" \
             --max-turns 120 \
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*),Bash(rm:*),Bash(mkdir:*)"
 
       - name: Paused at the usage limit
         if: steps.claude.outputs.stopped == 'true'
