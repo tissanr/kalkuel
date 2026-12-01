@@ -24,4 +24,5 @@ npm run build      # production build to apps/web/dist
 - Variables (`rate = 95 €/h`), `prev`, `sum`/`total`, `avg` (up to the last blank line/heading)
 - Percentages (`20 % of 150`, `+ 19 %`, `5 % off`, `50 as % of 200`), units, currencies (ECB rates), `in hex/bin`
 - Keywords in English and German (`of`/`von`, `as`/`als`, `sum`/`summe` …)
+- Exact decimal arithmetic (40 significant digits, round half up): `0,1 + 0,2 - 0,3` is `0`, not a float residue
 - Number format English by default (`1,234.56`); frontmatter `locale: de` switches to German (`1.234,56`, function arguments separated with `;`).
