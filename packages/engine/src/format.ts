@@ -31,7 +31,7 @@ export function formatNumber(x: Decimal, locale: Locale, decimals?: number): str
   return new Intl.NumberFormat(tag(locale), {
     minimumFractionDigits: decimals ?? 0,
     maximumFractionDigits: places,
-  }).format((r.isZero() ? D(0) : r).toFixed() as unknown as number);
+  }).format(r.toFixed() as unknown as number);
 }
 
 export function formatValue(v: Value, locale: Locale): string {

@@ -86,7 +86,7 @@ function simplify(terms: UnitTerm[], byDims = true): UnitTerm[] {
         k !== i &&
         Math.sign(b.power) !== Math.sign(a.power) &&
         eqDims(scaleDims(a.unit.dims, a.power), scaleDims(b.unit.dims, -b.power)) &&
-        a.unit.factor.pow(a.power).times(b.unit.factor.pow(b.power)).minus(1).abs().lt(1e-9),
+        a.unit.factor.pow(a.power).times(b.unit.factor.pow(b.power)).eq(1),
     );
     if (j >= 0) {
       exact = exact.filter((_, k) => k !== i && k !== j);

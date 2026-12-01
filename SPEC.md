@@ -129,7 +129,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 | UI | TypeScript + React (or Svelte) | |
 | Editor | **CodeMirror 6** | decorations/widgets for the result column & live preview, Markdown parser (Lezer) built in |
 | Calculation engine | **own parser in TypeScript** (Pratt parser) | Numi syntax (`of`, `in`, `%`, labels) doesn't fit the mathjs grammar |
-| Units / numbers | own unit system, `decimal.js` for precision | no float errors with money |
+| Units / numbers | own unit system, `decimal.js` for exact decimal arithmetic (40 significant digits, round half up) | no float errors with money |
 | Currencies | e.g. frankfurter.app / ECB rates, cached daily | free, no API key |
 
 The engine is a **standalone package** (`packages/engine`) without UI dependencies → testable,
