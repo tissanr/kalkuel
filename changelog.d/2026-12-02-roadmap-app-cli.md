@@ -1,0 +1,2 @@
+- 2026-12-02 · docs · Roadmap for the kalkuel CLI (C1–C3) and the Tauri desktop app (T1–T5)
+- 2026-12-02 · cli · Acceptance tests for the kalkuel command, written before the CLI
