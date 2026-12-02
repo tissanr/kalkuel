@@ -5,6 +5,8 @@ name: Release
 #   listing what changed, and starts CI on it.
 # - a person merges it – with a merge commit, not squash, so dev and main stay in sync.
 # - after the merge, a GitHub release `vYYYY.MM.DD` is created from the PR description.
+# - once apps/desktop exists, the macOS app is built (`npm run desktop:build`) and its .dmg
+#   attached to that release.
 
 on:
   schedule:
@@ -65,11 +67,14 @@ jobs:
       github.event_name == 'pull_request' && github.event.pull_request.merged &&
       github.event.pull_request.head.ref == 'dev'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BODY: ${{ github.event.pull_request.body }}
     steps:
       - name: Create the GitHub release
+        id: release
         run: |
           set -euo pipefail
           R="${{ github.repository }}"
@@ -79,3 +84,36 @@ jobs:
           printf '%s\n' "$BODY" | sed '/^Merge with \*\*Create a merge commit/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" -R "$R" --target "${{ github.event.pull_request.merge_commit_sha }}" \
             --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: publish
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - id: has
+        run: |
+          if [ -f apps/desktop/src-tauri/Cargo.toml ]; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo "No desktop app yet."; fi
+      - uses: actions/setup-node@v5
+        if: steps.has.outputs.on
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the macOS app (unsigned, Apple Silicon + Intel)
+        if: steps.has.outputs.on
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm ci
+          npm run desktop:build -- --target universal-apple-darwin
+      - name: Attach the .dmg to the release
+        if: steps.has.outputs.on
+        run: |
+          shopt -s nullglob
+          DMG=(apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          if [ ${#DMG[@]} -eq 0 ]; then echo "::error::No .dmg found"; exit 1; fi
+          gh release upload "${{ needs.publish.outputs.tag }}" "${DMG[@]}" -R "${{ github.repository }}"

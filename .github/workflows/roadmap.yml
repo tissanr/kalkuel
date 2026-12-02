@@ -100,6 +100,7 @@ jobs:
             echo "model=$ID"
             echo "title=$(jq -r .title "$RUNNER_TEMP/issue.json")"
             echo "branch=roadmap/issue-$N-${{ github.run_id }}"
+            echo "desktop=$(jq -r '[.labels[].name] | index("desktop") != null' "$RUNNER_TEMP/issue.json")"
           } >> "$GITHUB_OUTPUT"
           echo "Issue #$N → $ID"
 
@@ -115,6 +116,13 @@ jobs:
           npx playwright install --with-deps chromium
           git checkout -b "${{ steps.pick.outputs.branch }}"
 
+      # Issues labelled `desktop` get Rust, the Tauri libraries, tauri-driver and a display,
+      # even before apps/desktop exists. Workflow files can't be changed by the pipeline itself.
+      - uses: ./.github/actions/desktop-toolchain
+        if: steps.pick.outputs.number && steps.usage.outputs.stopped != 'true'
+        with:
+          force: ${{ steps.pick.outputs.desktop }}
+
       - name: Claude implements the step
         id: claude
         if: steps.pick.outputs.number && steps.usage.outputs.stopped != 'true'
@@ -126,8 +134,8 @@ jobs:
             echo
             echo "Read ROADMAP.md first. Do exactly this one step, nothing more, as simply as possible."
             echo "The step is done when:"
-            echo "- every acceptance test tagged with this step's name (e.g. bug: 'D2') passes and its tag is deleted"
-            echo "  (packages/engine/test/decimal.test.ts, apps/web/e2e/decimal.spec.ts)"
+            echo "- every acceptance test tagged with this step's name (e.g. bug: 'C1') passes and its tag is deleted"
+            echo "  (the Tests section of ROADMAP.md says where they live)"
             echo "- \`npm run ci\` passes (typecheck, engine tests, browser tests)"
             echo "Do not weaken, skip or delete other tests. Do not commit or push; the workflow does that."
             echo "When finished, write a short summary of what you changed to pr-summary.md in the repo root."
@@ -138,7 +146,7 @@ jobs:
           node .github/scripts/claude-with-limit.mjs run "$(cat "$P")" \
             --model "${{ steps.pick.outputs.model }}" \
             --max-turns 120 \
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*),Bash(rm:*),Bash(mkdir:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*),Bash(rm:*),Bash(mkdir:*),Bash(cargo:*)"
 
       - name: Paused at the usage limit
         if: steps.claude.outputs.stopped == 'true'

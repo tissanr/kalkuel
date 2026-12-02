@@ -1,0 +1,57 @@
+name: Desktop toolchain
+description: >-
+  Linux setup for the Tauri desktop app (apps/desktop): system libraries, Rust caches,
+  tauri-driver for desktop e2e tests and a virtual display (DISPLAY=:99).
+  Does nothing unless apps/desktop/src-tauri/Cargo.toml exists or `force` is true.
+
+inputs:
+  force:
+    description: Set up even if apps/desktop does not exist yet (the pipeline step creating it)
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - id: need
+      shell: bash
+      run: |
+        if [ "${{ inputs.force }}" = true ] || [ -f apps/desktop/src-tauri/Cargo.toml ]; then
+          echo "on=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "No desktop app yet – skipping."
+        fi
+
+    - name: System libraries (WebKitGTK, WebDriver, Xvfb)
+      if: steps.need.outputs.on
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq \
+          libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev \
+          libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb
+
+    - name: Cache Rust builds and tauri-driver
+      if: steps.need.outputs.on
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/bin/tauri-driver
+          ~/.cargo/registry
+          ~/.cargo/git
+          apps/desktop/src-tauri/target
+        key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        restore-keys: desktop-${{ runner.os }}-
+
+    - name: Rust and tauri-driver
+      if: steps.need.outputs.on
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --component clippy
+        command -v tauri-driver >/dev/null || cargo install tauri-driver --locked
+
+    - name: Virtual display
+      if: steps.need.outputs.on
+      shell: bash
+      run: |
+        Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+        echo "DISPLAY=:99" >> "$GITHUB_ENV"
