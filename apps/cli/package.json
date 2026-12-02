@@ -1,0 +1,19 @@
+{
+  "name": "@kalkuel/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "kalkuel – Kalkül on the command line",
+  "bin": {
+    "kalkuel": "dist/kalkuel.mjs"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kalkuel/engine": "*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
+  }
+}
