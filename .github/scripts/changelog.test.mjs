@@ -1,4 +1,4 @@
-// Tests for changelog.mjs on throwaway git repositories. Run: node --test .github/scripts/
+// Tests for changelog.mjs on throwaway git repositories. Run: npm run test:scripts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
