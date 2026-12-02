@@ -1,0 +1,1 @@
+- 2026-12-02 · ci · CI runs `npm run ci`; Rust/Tauri toolchain for desktop steps; macOS .dmg attached to releases (#25)

@@ -138,6 +138,7 @@ jobs:
             echo "  (the Tests section of ROADMAP.md says where they live)"
             echo "- \`npm run ci\` passes (typecheck, engine tests, browser tests)"
             echo "Do not weaken, skip or delete other tests. Do not commit or push; the workflow does that."
+            echo "Add a changelog entry exactly as AGENTS.md describes (file changelog.d/<today>-<step>.md, e.g. 2026-12-03-c1.md)."
             echo "When finished, write a short summary of what you changed to pr-summary.md in the repo root."
             echo
             echo "--- Issue ---"
@@ -158,7 +159,9 @@ jobs:
 
       - name: Gate – CI must pass
         if: steps.claude.outcome == 'success' && steps.claude.outputs.stopped != 'true'
-        run: npm run ci
+        run: |
+          npm run ci
+          node .github/scripts/changelog.mjs check HEAD
 
       - name: Open the PR and merge it into dev
         if: steps.claude.outcome == 'success' && steps.claude.outputs.stopped != 'true'

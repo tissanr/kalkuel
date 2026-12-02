@@ -4,7 +4,9 @@ name: Release
 # - every Monday (or by hand) it opens a release PR dev → main, or updates the open one,
 #   listing what changed, and starts CI on it.
 # - a person merges it – with a merge commit, not squash, so dev and main stay in sync.
-# - after the merge, a GitHub release `vYYYY.MM.DD` is created from the PR description.
+#   Before that it moves the entries in changelog.d/ into a new CHANGELOG.md section on dev
+#   (version `vYYYY.MM.DD`); that section is the PR description and the release notes.
+# - after the merge, a GitHub release with that version is created.
 # - once apps/desktop exists, the macOS app is built (`npm run desktop:build`) and its .dmg
 #   attached to that release.
 
@@ -34,17 +36,31 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: dev
           fetch-depth: 0
       - name: Open or update the release PR
         run: |
           set -euo pipefail
           R="${{ github.repository }}"
-          CHANGES=$(git log --no-merges --reverse --format='- %s' origin/main..origin/dev)
-          if [ -z "$CHANGES" ]; then echo "dev has nothing new for main."; exit 0; fi
+          if [ -z "$(git log --no-merges --format=%h origin/main..origin/dev)" ]; then echo "dev has nothing new for main."; exit 0; fi
+          # Version: the newest CHANGELOG section if it isn't released yet (release PR still open), else a new one.
+          V=$(node .github/scripts/changelog.mjs latest)
+          if [ -z "$V" ] || gh release view "$V" -R "$R" >/dev/null 2>&1; then
+            V="v$(date -u +%Y.%m.%d)"; i=2; BASE_V="$V"
+            while gh release view "$V" -R "$R" >/dev/null 2>&1; do V="$BASE_V.$i"; i=$((i+1)); done
+          fi
+          node .github/scripts/changelog.mjs release "$V" "$(date -u +%Y-%m-%d)"
+          if [ -n "$(git status --porcelain -- CHANGELOG.md changelog.d)" ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -A CHANGELOG.md changelog.d
+            git commit -q -m "Changelog for $V"
+            git push -q origin HEAD:dev
+          fi
           {
-            echo "## Changes"
+            echo "## $V"
             echo
-            echo "$CHANGES"
+            node .github/scripts/changelog.mjs notes "$V"
             echo
             echo "Merge with **Create a merge commit** (not squash), so \`dev\` and \`main\` stay in sync."
             echo
@@ -53,10 +69,10 @@ jobs:
           gh label create release -R "$R" --color 0E8A16 --description 'Release PR dev → main' 2>/dev/null || true
           PR=$(gh pr list -R "$R" --base main --head dev --state open --json url -q '.[0].url // empty')
           if [ -n "$PR" ]; then
-            gh pr edit "$PR" --body-file "$RUNNER_TEMP/body.md"
+            gh pr edit "$PR" --title "Release $V" --body-file "$RUNNER_TEMP/body.md"
           else
             PR=$(gh pr create -R "$R" --base main --head dev --label release \
-              --title "Release $(date -u +%Y-%m-%d)" --body-file "$RUNNER_TEMP/body.md")
+              --title "Release $V" --body-file "$RUNNER_TEMP/body.md")
           fi
           echo "Release PR: $PR"
           # PRs and pushes made with GITHUB_TOKEN don't trigger workflows; workflow_dispatch does.
@@ -73,15 +89,24 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BODY: ${{ github.event.pull_request.body }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
       - name: Create the GitHub release
         id: release
         run: |
           set -euo pipefail
           R="${{ github.repository }}"
-          TAG="v$(date -u +%Y.%m.%d)"
-          i=2; BASE_TAG="$TAG"
-          while gh release view "$TAG" -R "$R" >/dev/null 2>&1; do TAG="$BASE_TAG.$i"; i=$((i+1)); done
-          printf '%s\n' "$BODY" | sed '/^Merge with \*\*Create a merge commit/,$d' > "$RUNNER_TEMP/notes.md"
+          # Version and notes come from the newest CHANGELOG.md section (written when the PR was opened).
+          TAG=$(node .github/scripts/changelog.mjs latest)
+          if [ -n "$TAG" ] && ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
+            node .github/scripts/changelog.mjs notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          else
+            TAG="v$(date -u +%Y.%m.%d)"
+            i=2; BASE_TAG="$TAG"
+            while gh release view "$TAG" -R "$R" >/dev/null 2>&1; do TAG="$BASE_TAG.$i"; i=$((i+1)); done
+            printf '%s\n' "$BODY" | sed '/^Merge with \*\*Create a merge commit/,$d' > "$RUNNER_TEMP/notes.md"
+          fi
           gh release create "$TAG" -R "$R" --target "${{ github.event.pull_request.merge_commit_sha }}" \
             --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
