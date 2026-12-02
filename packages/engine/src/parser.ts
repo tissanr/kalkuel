@@ -197,7 +197,7 @@ class Parser {
             break;
           }
         }
-        if (!this.isOp(')')) this.fail('„)“ fehlt');
+        if (!this.isOp(')')) this.fail('Missing ")"');
         this.next();
         return { t: 'call', name: t.value, args };
       }
@@ -206,7 +206,7 @@ class Parser {
     if (this.isOp('(')) {
       this.next();
       const e = this.conversion();
-      if (!this.isOp(')')) this.fail('„)“ fehlt');
+      if (!this.isOp(')')) this.fail('Missing ")"');
       this.next();
       return e;
     }
