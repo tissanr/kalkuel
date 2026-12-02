@@ -62,8 +62,8 @@ jobs:
           set -euo pipefail
           gh pr edit "${{ github.event.pull_request.number }}" --remove-label update-screenshots
           # Only image files may come from the render job.
-          if git status --porcelain | grep -v '^.. apps/web/e2e/__screenshots__/.*\.png$' | grep -q .; then
-            echo "::error::unexpected changes"; git status --porcelain; exit 1
+          if git status --porcelain --untracked-files=all | grep -v '^.. apps/web/e2e/__screenshots__/.*\.png$' | grep -q .; then
+            echo "::error::unexpected changes"; git status --porcelain --untracked-files=all; exit 1
           fi
           git add apps/web/e2e/__screenshots__
           if git diff --cached --quiet; then echo "Screenshots unchanged."; exit 0; fi
