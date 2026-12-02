@@ -6,7 +6,7 @@ A Markdown editor that calculates – notes and calculations in one document, in
 npm install
 npm run dev        # editor at http://localhost:5173
 npm test           # engine tests
-npm run test:e2e   # browser tests (Playwright)
+npm run test:e2e   # browser tests (Playwright); also writes screenshots to apps/web/shots/
 npm run ci         # typecheck + all tests, same as GitHub CI
 npm run build      # production build to apps/web/dist
 ```
