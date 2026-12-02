@@ -12,6 +12,8 @@
     "typecheck": "npm run typecheck -w @kalkuel/engine && tsc --noEmit -p apps/web",
     "test": "npm test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @kalkuel/web",
-    "ci": "npm run typecheck && npm test && npm run test:e2e"
+    "ci": "npm run typecheck && npm test && npm run test:scripts && npm run test:e2e",
+    "test:scripts": "node --test .github/scripts/",
+    "changelog:check": "node .github/scripts/changelog.mjs check origin/dev"
   }
 }

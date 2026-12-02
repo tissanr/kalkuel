@@ -1,0 +1,2 @@
+- 2026-12-02 · pipeline · Changelog: one entry per PR in changelog.d, checked by CI and the pipeline, collected into CHANGELOG.md at release
+- 2026-12-02 · docs · CLAUDE.md loads AGENTS.md, so every agent follows the same rules

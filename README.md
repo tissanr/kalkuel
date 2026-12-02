@@ -1,6 +1,6 @@
 # Kalkül
 
-A Markdown editor that calculates – notes and calculations in one document, inspired by Numi. Prototype. Specification: [SPEC.md](SPEC.md). Next up: [ROADMAP.md](ROADMAP.md).
+A Markdown editor that calculates – notes and calculations in one document, inspired by Numi. Prototype. Specification: [SPEC.md](SPEC.md). Next up: [ROADMAP.md](ROADMAP.md). What was built when, and in which release: [CHANGELOG.md](CHANGELOG.md).
 
 ```bash
 npm install

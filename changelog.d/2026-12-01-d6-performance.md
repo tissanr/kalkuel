@@ -1,0 +1,1 @@
+- 2026-12-01 · engine · D6 · Performance guard for 1,000 lines (#23)
