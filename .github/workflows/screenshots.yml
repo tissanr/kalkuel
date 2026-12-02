@@ -1,0 +1,75 @@
+name: Update screenshots
+
+# Add the label `update-screenshots` to a PR after an intended UI change: renders the visual
+# tests on Linux exactly as CI does, commits the new reference images (apps/web/e2e/__screenshots__)
+# to the PR branch and starts CI again. Look at the images in the PR diff before merging.
+# Two jobs: `render` runs the repository's code with a read-only token; `commit` only copies
+# image files and is the only job that can write.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  render:
+    if: github.event.label.name == 'update-screenshots' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test visual --update-snapshots=all
+        working-directory: apps/web
+      - uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: apps/web/e2e/__screenshots__/
+          retention-days: 7
+
+  commit:
+    needs: render
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # to start CI on the new commit
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.head_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref }}
+      - run: rm -rf apps/web/e2e/__screenshots__
+      - uses: actions/download-artifact@v5
+        with:
+          name: screenshots
+          path: apps/web/e2e/__screenshots__/
+      - name: Commit the images and start CI
+        run: |
+          set -euo pipefail
+          gh pr edit "${{ github.event.pull_request.number }}" --remove-label update-screenshots
+          # Only image files may come from the render job.
+          if git status --porcelain --untracked-files=all | grep -v '^.. apps/web/e2e/__screenshots__/.*\.png$' | grep -q .; then
+            echo "::error::unexpected changes"; git status --porcelain --untracked-files=all; exit 1
+          fi
+          git add apps/web/e2e/__screenshots__
+          if git diff --cached --quiet; then echo "Screenshots unchanged."; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Update screenshots"
+          git push -q origin "HEAD:$BRANCH"
+          # Pushes with GITHUB_TOKEN don't trigger workflows, except workflow_dispatch.
+          gh workflow run ci.yml --ref "$BRANCH"

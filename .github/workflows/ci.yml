@@ -31,6 +31,13 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report # includes expected/actual/diff images of failed screenshots
           path: apps/web/playwright-report
+          retention-days: 7
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots # what the app looked like in this run (e2e/visual.spec.ts)
+          path: apps/web/shots
+          if-no-files-found: ignore
           retention-days: 7

@@ -95,6 +95,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 ## 4. Editor (Markdown)
 
 - **Live preview mode** (like Obsidian): Markdown syntax is visible around the cursor and rendered elsewhere.
+  Code fences (```` ```calc ````/```` ``` ````) are hidden unless the cursor is inside the block; the info string (`calc`) shows as a small label at the top of the block.
 - Switchable: *Live preview* / *Source* / *Preview only*.
 - CommonMark + GFM: headings, lists, checkboxes, tables, code, quotes, links, images.
 - Result column on the right, can be hidden; click a result = copy to clipboard.
