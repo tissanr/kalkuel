@@ -17,6 +17,16 @@ if (!has('tauri-driver') || !process.env.DISPLAY) {
   process.exit(0);
 }
 
+// Single-instance talks over the D-Bus session bus on Linux; start a private one if there is none.
+let bus;
+if (!process.env.DBUS_SESSION_BUS_ADDRESS) {
+  bus = spawn('dbus-daemon', ['--session', '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const address = await new Promise((resolve) => bus.stdout.once('data', (d) => resolve(String(d).trim())));
+  process.env.DBUS_SESSION_BUS_ADDRESS = address;
+  process.on('exit', () => bus.kill());
+}
+
+stopApps();
 const build = spawnSync('npx', ['tauri', 'build', '--debug', '--no-bundle'], { cwd: desktop, stdio: 'inherit' });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
@@ -77,6 +87,42 @@ const fileTests = {
     await b.keys(['Control', 's']);
     await b.waitUntil(() => readFileSync(file, 'utf8').includes('saved = 7'), { timeoutMsg: 'file not written' });
   },
+  async 'a second start with another file opens it in the running window'(b, file, env) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
+      timeoutMsg: 'first file not opened',
+    });
+    const other = join(dirname(file), 'other.md');
+    writeFileSync(other, '6 * 7\n');
+    // same environment as the first app (data dirs, D-Bus): the second start hands over and exits
+    const second = spawnSync(app, [other], { env, timeout: 15000 });
+    assert.equal(second.status, 0, `second start did not exit with 0: ${second.error ?? second.stderr}`);
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'other.md', {
+      timeoutMsg: 'second file not shown in the first window',
+    });
+    await b.waitUntil(async () => (await b.$('.cm-calc-result').getProperty('textContent')) === '42', {
+      timeoutMsg: 'no 42 from the second file',
+    });
+  },
+  async 'a second start asks before replacing unsaved text; Cancel keeps it'(b, file, env) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
+      timeoutMsg: 'file not opened',
+    });
+    await b.execute(() => {
+      window.__asked = 0;
+      window.__kalkuelAskUnsaved = () => (window.__asked++, 'cancel'); // test hook instead of the native dialog
+    });
+    await (await b.$('.cm-content')).click();
+    await b.keys(['Control', 'End']);
+    await b.keys('\nk = 7');
+    const other = join(dirname(file), 'other.md');
+    writeFileSync(other, '6 * 7\n');
+    const second = spawnSync(app, [other], { env, timeout: 15000 });
+    assert.equal(second.status, 0, `second start did not exit with 0: ${second.error ?? second.stderr}`);
+    await b.waitUntil(async () => (await b.execute(() => window.__asked)) === 1, { timeoutMsg: 'not asked' });
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'launch.md');
+    const content = await b.$('.cm-content').getProperty('textContent');
+    assert.ok(content.includes('k = 7'),`text was replaced: ${JSON.stringify(content)}`);
+  },
 };
 
 // Resolves once tauri-driver accepts connections; fails if it exits or takes too long.
@@ -95,13 +141,20 @@ async function driverReady(driver, port = 4444, timeoutMs = 20000) {
   }
 }
 
+// No app instance may outlive its test: the next launch would hand its file to the old one and exit.
+function stopApps() {
+  for (let i = 0; i < 50; i++) {
+    spawnSync('pkill', ['-9', '-x', 'kalkuel-desktop']);
+    if (spawnSync('pgrep', ['-x', 'kalkuel-desktop']).status !== 0) return;
+    spawnSync('sleep', ['0.1']);
+  }
+}
+
 async function run(name, fn, file) {
   // clean data directory per test: the app inherits it from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
-  const driver = spawn('tauri-driver', [], {
-    stdio: 'inherit',
-    env: { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data },
-  });
+  const env = { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data };
+  const driver = spawn('tauri-driver', [], { stdio: 'inherit', env });
   let b;
   try {
     await driverReady(driver);
@@ -111,7 +164,7 @@ async function run(name, fn, file) {
       logLevel: 'error',
       capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app, args: file ? [file] : [] } },
     });
-    await fn(b, file);
+    await fn(b, file, env);
     console.log(`ok   ${name}`);
     return true;
   } catch (e) {
@@ -120,6 +173,7 @@ async function run(name, fn, file) {
   } finally {
     await b?.deleteSession().catch(() => {});
     driver.kill();
+    stopApps();
     // the app may still be writing while it shuts down
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

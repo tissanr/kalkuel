@@ -1,13 +1,17 @@
 //! Kalkül desktop: a Tauri window around the `apps/web` build.
 
-/// The file given on the command line (`kalkuel-desktop file.md`) as (path, text).
+use tauri::{AppHandle, Manager, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+
+/// The file given on the command line (`kalkuel-desktop file.md`).
 #[tauri::command]
-fn launch_file() -> Result<Option<(String, String)>, String> {
-    let Some(path) = std::env::args().nth(1) else {
-        return Ok(None);
-    };
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    Ok(Some((path, text)))
+fn launch_file() -> Option<String> {
+    std::env::args().nth(1)
+}
+
+#[tauri::command]
+fn read_file(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
 }
 
 #[tauri::command]
@@ -15,12 +19,120 @@ fn write_file(path: String, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Native "Open…" dialog; returns the chosen path.
+#[tauri::command]
+async fn pick_open(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .add_filter("Markdown", &["md", "markdown", "txt"])
+        .blocking_pick_file()
+        .map(|p| p.to_string())
+}
+
+/// Native "Save as…" dialog; returns the chosen path.
+#[tauri::command]
+async fn pick_save(app: AppHandle, suggested_name: String) -> Option<String> {
+    app.dialog()
+        .file()
+        .add_filter("Markdown", &["md", "markdown", "txt"])
+        .set_file_name(suggested_name)
+        .blocking_save_file()
+        .map(|p| p.to_string())
+}
+
+/// Native "unsaved changes" dialog; returns "save", "discard" or "cancel".
+#[tauri::command]
+async fn ask_unsaved(app: AppHandle, name: String) -> &'static str {
+    let answer = app
+        .dialog()
+        .message(format!("Do you want to save the changes to {name}?"))
+        .title("Kalkül")
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Save".into(),
+            "Don't Save".into(),
+            "Cancel".into(),
+        ))
+        .blocking_show_with_result();
+    match answer {
+        MessageDialogResult::Custom(l) if l == "Save" => "save",
+        MessageDialogResult::Custom(l) if l == "Don't Save" => "discard",
+        _ => "cancel",
+    }
+}
+
+#[tauri::command]
+fn exit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// Ask the page to open `path` (it checks for unsaved changes first) and bring the window forward.
+fn open_in_window(app: &AppHandle, path: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let path = serde_json::to_string(path).unwrap_or_default();
+        let _ = w.eval(format!(
+            "window.__kalkuelOpen && window.__kalkuelOpen({path})"
+        ));
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// The file in a second start's arguments, relative to that start's working directory.
+fn file_arg(args: &[String], cwd: &str) -> Option<String> {
+    let arg = args.get(1)?;
+    Some(
+        std::path::Path::new(cwd)
+            .join(arg)
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![launch_file, write_file])
-        .run(tauri::generate_context!())
-        .expect("error while running Kalkül");
+        // must be the first plugin: a second start hands its file to the running window and exits
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(path) = file_arg(&args, &cwd) {
+                open_in_window(app, &path);
+            } else if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            launch_file,
+            read_file,
+            write_file,
+            pick_open,
+            pick_save,
+            ask_unsaved,
+            exit_app
+        ])
+        .on_window_event(|window, event| {
+            // the page decides (it may ask about unsaved changes) and then calls `exit_app`
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    let _ = w.eval(
+                        "window.__kalkuelClose ? window.__kalkuelClose() : window.__TAURI_INTERNALS__.invoke('exit_app')",
+                    );
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Kalkül")
+        .run(|_app, _event| {
+            // macOS "Open with" / double-click on an associated file
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                for url in urls {
+                    if let Ok(p) = url.to_file_path() {
+                        open_in_window(_app, &p.to_string_lossy());
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]

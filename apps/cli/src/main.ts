@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { evaluateDocument, type Locale } from '@kalkuel/engine';
 import pkg from '../package.json' with { type: 'json' };
@@ -7,6 +9,7 @@ import { loadRates, mentionsCurrency } from './rates';
 const HELP = `Usage: kalkuel [options] <expression…>
        kalkuel [options] <file.md>
        kalkuel [options] [-]        (reads the document from stdin)
+       kalkuel open <file.md>       (opens the file in the desktop app)
 
 Options:
   --json             print the result as JSON
@@ -107,8 +110,25 @@ async function repl(locale: Locale | undefined, offline: boolean) {
   return { code: 0 };
 }
 
+/** `kalkuel open <file>`: start the desktop app (KALKUEL_APP) detached with the file's absolute path. */
+function openInApp(file: string | undefined) {
+  if (!file) throw new UsageError('Usage: kalkuel open <file>');
+  const path = resolve(file);
+  if (!existsSync(path)) throw new UsageError(`File not found: ${file}`);
+  const [cmd, ...args] = process.env.KALKUEL_APP
+    ? [process.env.KALKUEL_APP]
+    : process.platform === 'darwin'
+      ? ['open', '-a', 'Kalkül']
+      : ['kalkuel-desktop'];
+  const child = spawn(cmd, [...args, path], { detached: true, stdio: 'ignore' });
+  child.on('error', (e) => process.stderr.write(`Could not start ${cmd}: ${e.message}\n`));
+  child.unref();
+  return { code: 0 };
+}
+
 async function run(argv: string[]): Promise<{ out?: string; err?: string; code: number }> {
   const { o, rest } = parseArgs(argv);
+  if (rest[0] === 'open' && !o.help && !o.version) return openInApp(rest[1]);
   if (o.help) return { out: HELP, code: 0 };
   if (o.version) return { out: `${pkg.version}\n`, code: 0 };
   if (o.repl || (rest.length === 0 && process.stdin.isTTY)) return repl(o.locale, o.offline);

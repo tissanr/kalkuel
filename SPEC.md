@@ -132,6 +132,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - Expression: the result goes to stdout (exit 0). An error or "Not a calculation" goes to stderr (exit 1).
 - Document: the input is printed unchanged, with ` → result` after each calculated line (after the `` `= expr` `` span for inline expressions). Errors show as `→ ⚠ message`; they do not change the exit code. Frontmatter `locale` overrides `--locale`.
 - `--json`: expression → `{"text"}` or `{"error"}`; document → `{"lines": [{"line", "text" | "error" | "inline": [{"text" | "error"}]}], "vars": {name: text}}` (1-based lines, only lines with a result).
+- `kalkuel open <file>`: starts the desktop app (`KALKUEL_APP`; default `open -a Kalkül` on macOS, `kalkuel-desktop` elsewhere) detached with the file's absolute path, exit 0. A missing file is an error (exit 2).
 - Exit codes: 0 ok, 1 expression error, 2 unknown option or missing file.
 
 ---
@@ -139,6 +140,9 @@ In `calc` blocks → a subtle error icon with a tooltip.
 ## Desktop app
 
 - A Tauri 2 window around the web editor (`apps/web` build), no second UI. Window title "Kalkül", 1100×800. Product name `Kalkül`, bundle id `io.kalkuel.app`, binary `kalkuel-desktop`.
+- Open… and Save as… use the native file dialogs.
+- One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window.
+- **Unsaved changes:** before New (+), Open… / Ctrl+O, Example, a file arriving from a second start or "Open with", and closing the window, the app asks if there are unsaved changes. Desktop: a native dialog with Save, Don't Save, Cancel (Save writes the file, or asks for a name if there is none, and continues only if that worked; Cancel changes nothing). Browser: `confirm()` (OK discards). The unsaved state is kept in `localStorage`, so text that was never saved to a file is still "unsaved" after a restart. An empty document and the unchanged example are not unsaved.
 - Content Security Policy: only the app's own resources, plus `https://api.frankfurter.dev` for exchange rates.
 
 ---
