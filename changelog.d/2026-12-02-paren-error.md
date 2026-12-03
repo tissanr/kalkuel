@@ -1,1 +1,0 @@
-- 2026-12-02 · engine · English error message for a missing ")" (#24)

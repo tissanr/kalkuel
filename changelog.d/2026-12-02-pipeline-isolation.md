@@ -1,1 +1,0 @@
-- 2026-12-02 · pipeline · Claude runs on its own machine without GitHub write access; a separate job applies its checked patch and merges

@@ -1,3 +1,0 @@
-- 2026-12-02 · web · Live Preview hides ```calc fences outside the block and shows a small "calc" label instead
-- 2026-12-02 · ci · Screenshot tests and Markdown display tests; every e2e run saves screenshots to look at, label update-screenshots refreshes the reference images
-- 2026-12-02 · docs · AGENTS.md: every UI change needs a visual check of the screenshots before the PR
