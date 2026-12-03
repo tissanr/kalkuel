@@ -1,6 +1,7 @@
 // Desktop e2e: runs the real app through tauri-driver + WebdriverIO.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,9 +39,13 @@ const tests = {
     });
   },
   async 'prose gets no result'(b) {
-    await type(b, 'This is prose. 2 + 2'); //  = Enter
-    await b.$('.cm-calc-result').waitForExist();
-    assert.equal((await b.$$('.cm-calc-result')).length, 1);
+    await type(b, 'This is prose.\uE0072 + 2'); // \uE007 = Enter key
+    await b.waitUntil(async () => (await b.$$('.cm-line')).length === 2, { timeoutMsg: 'expected two lines' });
+    const [prose, calc] = await b.$$('.cm-line');
+    await b.waitUntil(async () => (await calc.$('.cm-calc-result').getProperty('textContent')) === '4', {
+      timeoutMsg: 'no 4 on the calculation line',
+    });
+    assert.equal((await prose.$$('.cm-calc-result')).length, 0, 'prose line has a result');
   },
   async 'theme toggle works'(b) {
     const btn = await b.$('#btn-theme');
@@ -74,16 +79,32 @@ const fileTests = {
   },
 };
 
-async function attempt(name, fn, file) {
+// Resolves once tauri-driver accepts connections; fails if it exits or takes too long.
+async function driverReady(driver, port = 4444, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (driver.exitCode !== null) throw new Error(`tauri-driver exited with ${driver.exitCode}`);
+    const ok = await new Promise((r) => {
+      const sock = connect(port, '127.0.0.1');
+      sock.once('connect', () => (sock.destroy(), r(true)));
+      sock.once('error', () => r(false));
+    });
+    if (ok) return;
+    if (Date.now() > deadline) throw new Error(`tauri-driver not listening on ${port} after ${timeoutMs} ms`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+async function run(name, fn, file) {
   // clean data directory per test: the app inherits it from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
   const driver = spawn('tauri-driver', [], {
     stdio: 'inherit',
     env: { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data },
   });
-  await new Promise((r) => setTimeout(r, 1500));
   let b;
   try {
+    await driverReady(driver);
     b = await remote({
       hostname: '127.0.0.1',
       port: 4444,
@@ -106,15 +127,13 @@ async function attempt(name, fn, file) {
 
 let failed = 0;
 for (const [name, fn] of Object.entries(tests)) {
-  // one retry: starting a GUI app under Xvfb is occasionally slow
-  if (!(await attempt(name, fn)) && !(await attempt(`${name} (retry)`, fn))) failed++;
+  if (!(await run(name, fn))) failed++;
 }
 for (const [name, fn] of Object.entries(fileTests)) {
   const dir = mkdtempSync(join(tmpdir(), 'kalkuel-file-'));
   const file = join(dir, 'launch.md');
-  const reset = () => writeFileSync(file, '19.99 € * 3\n');
-  reset();
-  if (!(await attempt(name, fn, file)) && !(reset(), await attempt(`${name} (retry)`, fn, file))) failed++;
+  writeFileSync(file, '19.99 € * 3\n');
+  if (!(await run(name, fn, file))) failed++;
   rmSync(dir, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);
