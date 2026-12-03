@@ -126,7 +126,8 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 `kalkuel [options] <expression…> | <file.md> | [-]`
 
-- Options may appear anywhere: `--json`, `--locale en|de`, `--offline` (accepted; rates are always the built-in ones for now), `--help`, `--version`.
+- Options may appear anywhere: `--json`, `--locale en|de`, `--offline`, `--help`, `--version`.
+- Exchange rates are loaded only when the input mentions a currency (a code such as `USD` or a symbol such as `€`). Order: today's cache → fetch `KALKUEL_RATES_URL` (5 s timeout; the result is cached) → an older cache → built-in approximate rates, with `Exchange rates: approximate (offline)` on stderr. `--offline` uses the cache if present and never fetches. The cache is `rates.json` in `KALKUEL_CACHE_DIR` (default `$XDG_CACHE_HOME/kalkuel` or `~/.cache/kalkuel`).
 - No argument or `-`: the document is read from stdin. One argument ending in `.md`, `.markdown` or `.txt`: that file. Anything else: all arguments joined with spaces form one expression.
 - Expression: the result goes to stdout (exit 0). An error or "Not a calculation" goes to stderr (exit 1).
 - Document: the input is printed unchanged, with ` → result` after each calculated line (after the `` `= expr` `` span for inline expressions). Errors show as `→ ⚠ message`; they do not change the exit code. Frontmatter `locale` overrides `--locale`.

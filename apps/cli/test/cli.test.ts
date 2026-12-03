@@ -130,7 +130,7 @@ describe('C1 · options', () => {
 });
 
 describe('C2 · exchange rates', () => {
-  step('C2')('loads live rates and caches them', async () => {
+  it('loads live rates and caches them', async () => {
     const server = await ratesServer({ rates: { USD: 1.25 } });
     const cacheDir = tmp();
     try {
@@ -143,7 +143,7 @@ describe('C2 · exchange rates', () => {
       await server.close();
     }
   });
-  step('C2')('uses an old cache when the server fails', async () => {
+  it('uses an old cache when the server fails', async () => {
     const server = await ratesServer({ status: 500 });
     const cacheDir = tmp();
     writeFileSync(
@@ -158,7 +158,7 @@ describe('C2 · exchange rates', () => {
       await server.close();
     }
   });
-  step('C2')('falls back to approximate rates without server and cache, and says so', async () => {
+  it('falls back to approximate rates without server and cache, and says so', async () => {
     const server = await ratesServer({ status: 500 });
     try {
       const r = await kalkuel(['10 € in USD'], { env: { KALKUEL_RATES_URL: server.url } });
