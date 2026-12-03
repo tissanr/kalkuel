@@ -1,0 +1,16 @@
+{
+  "name": "@kalkuel/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kalkül as a desktop app (Tauri 2 around apps/web)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
