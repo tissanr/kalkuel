@@ -1,6 +1,6 @@
 // Desktop e2e: runs the real app through tauri-driver + WebdriverIO.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +54,27 @@ const tests = {
   },
 };
 
-async function attempt(name, fn) {
+// Tests started with a file on the command line.
+const fileTests = {
+  async 'opens the file given at launch'(b) {
+    await b.waitUntil(async () => (await b.$('.cm-calc-result').getProperty('textContent')) === '€59.97', {
+      timeoutMsg: 'no €59.97 from the file',
+    });
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'launch.md');
+  },
+  async 'Ctrl+S writes back to the file'(b, file) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
+      timeoutMsg: 'file not opened',
+    });
+    await (await b.$('.cm-content')).click();
+    await b.keys(['Control', 'End']);
+    await b.keys('\nsaved = 7');
+    await b.keys(['Control', 's']);
+    await b.waitUntil(() => readFileSync(file, 'utf8').includes('saved = 7'), { timeoutMsg: 'file not written' });
+  },
+};
+
+async function attempt(name, fn, file) {
   // clean data directory per test: the app inherits it from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
   const driver = spawn('tauri-driver', [], {
@@ -68,9 +88,9 @@ async function attempt(name, fn) {
       hostname: '127.0.0.1',
       port: 4444,
       logLevel: 'error',
-      capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app } },
+      capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app, args: file ? [file] : [] } },
     });
-    await fn(b);
+    await fn(b, file);
     console.log(`ok   ${name}`);
     return true;
   } catch (e) {
@@ -79,7 +99,8 @@ async function attempt(name, fn) {
   } finally {
     await b?.deleteSession().catch(() => {});
     driver.kill();
-    rmSync(data, { recursive: true, force: true });
+    // the app may still be writing while it shuts down
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
@@ -87,5 +108,13 @@ let failed = 0;
 for (const [name, fn] of Object.entries(tests)) {
   // one retry: starting a GUI app under Xvfb is occasionally slow
   if (!(await attempt(name, fn)) && !(await attempt(`${name} (retry)`, fn))) failed++;
+}
+for (const [name, fn] of Object.entries(fileTests)) {
+  const dir = mkdtempSync(join(tmpdir(), 'kalkuel-file-'));
+  const file = join(dir, 'launch.md');
+  const reset = () => writeFileSync(file, '19.99 € * 3\n');
+  reset();
+  if (!(await attempt(name, fn, file)) && !(reset(), await attempt(`${name} (retry)`, fn, file))) failed++;
+  rmSync(dir, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

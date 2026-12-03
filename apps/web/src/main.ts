@@ -12,6 +12,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
+import { forgetFile, hasFile, isAbort, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
 import sample from './sample.md?raw';
 
 const DOC_KEY = 'kalkuel:doc';
@@ -42,9 +43,6 @@ const store = {
 // ---------------------------------------------------------------------------
 // File state
 
-// File System Access API types are not in lib.dom for all browsers.
-type FileHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(d: string): Promise<void>; close(): Promise<void> }> };
-let fileHandle: FileHandle | null = null;
 let fileName = store.get(NAME_KEY) ?? 'Untitled.md';
 let dirty = false;
 
@@ -106,36 +104,17 @@ function setDoc(text: string, name: string) {
 // ---------------------------------------------------------------------------
 // Commands
 
-const w = window as unknown as {
-  showOpenFilePicker?: (o: unknown) => Promise<FileHandle[]>;
-  showSaveFilePicker?: (o: unknown) => Promise<FileHandle>;
-};
-const pickerTypes = [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.txt'] } }];
-const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
-
 function newDoc() {
   if (dirty && !confirm('Discard unsaved changes?')) return;
-  fileHandle = null;
+  forgetFile();
   setDoc('', 'Untitled.md');
 }
 
 async function openDoc() {
   if (dirty && !confirm('Discard unsaved changes?')) return;
   try {
-    if (w.showOpenFilePicker) {
-      [fileHandle] = await w.showOpenFilePicker({ types: pickerTypes });
-      const f = await fileHandle.getFile();
-      setDoc(await f.text(), f.name);
-    } else {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.md,.markdown,.txt,text/markdown,text/plain';
-      input.onchange = async () => {
-        const f = input.files?.[0];
-        if (f) setDoc(await f.text(), f.name);
-      };
-      input.click();
-    }
+    const f = await openFile();
+    if (f) setDoc(f.text, f.name);
   } catch (e) {
     if (!isAbort(e)) alert(`Could not open file: ${e}`);
   }
@@ -144,19 +123,7 @@ async function openDoc() {
 async function saveDoc(saveAs = false) {
   const text = view.state.doc.toString();
   try {
-    if (w.showSaveFilePicker) {
-      if (!fileHandle || saveAs) fileHandle = await w.showSaveFilePicker({ suggestedName: fileName, types: pickerTypes });
-      const writable = await fileHandle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      setFileName(fileHandle.name);
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
+    setFileName(await (saveAs ? saveFileAs : saveFile)(text, fileName));
     setDirty(false);
   } catch (e) {
     if (!isAbort(e)) alert(`Could not save file: ${e}`);
@@ -219,7 +186,7 @@ $<HTMLInputElement>('tg-results').addEventListener('change', (e) => {
 });
 $('btn-sample').addEventListener('click', () => {
   if (dirty && !confirm('Discard unsaved changes?')) return;
-  fileHandle = null;
+  forgetFile();
   setDoc(sample, 'Example.md');
 });
 
@@ -235,13 +202,14 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('beforeunload', (e) => {
-  if (dirty && fileHandle) e.preventDefault();
+  if (dirty && hasFile()) e.preventDefault();
 });
 
 setFileName(fileName);
 applyResults();
 applyTheme();
 view.focus();
+onOpenRequest((f) => setDoc(f.text, f.name));
 
 // Exchange rates
 loadRates().then((s) => {

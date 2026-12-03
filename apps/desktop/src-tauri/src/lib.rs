@@ -1,8 +1,24 @@
 //! Kalkül desktop: a Tauri window around the `apps/web` build.
 
+/// The file given on the command line (`kalkuel-desktop file.md`) as (path, text).
+#[tauri::command]
+fn launch_file() -> Result<Option<(String, String)>, String> {
+    let Some(path) = std::env::args().nth(1) else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(Some((path, text)))
+}
+
+#[tauri::command]
+fn write_file(path: String, text: String) -> Result<(), String> {
+    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![launch_file, write_file])
         .run(tauri::generate_context!())
         .expect("error while running Kalkül");
 }
