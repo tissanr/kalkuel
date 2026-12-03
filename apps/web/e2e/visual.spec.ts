@@ -34,6 +34,15 @@ test('sample, without Live Preview', async ({ page }) => {
   await shot(page, 'sample-no-preview');
 });
 
+// The desktop app on macOS adds this class (traffic lights inside the toolbar). Look at the image only.
+test('desktop on macOS: toolbar leaves room for the traffic lights', async ({ page }) => {
+  await openDoc(page, SAMPLE, LIGHT);
+  await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/desktop-mac.png', clip: { x: 0, y: 0, width: 1100, height: 120 }, animations: 'disabled', caret: 'hide' });
+  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('78px');
+});
+
 test('calc block, cursor outside and inside', async ({ page }) => {
   await openDoc(page, FENCES, LIGHT);
   await page.locator('.cm-line', { hasText: 'More prose' }).click();

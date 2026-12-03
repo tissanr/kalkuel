@@ -1,5 +1,6 @@
 //! Kalkül desktop: a Tauri window around the `apps/web` build.
 
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
@@ -60,6 +61,47 @@ async fn ask_unsaved(app: AppHandle, name: String) -> &'static str {
     }
 }
 
+/// The page keeps the window title up to date (`name.md – Kalkül`, `•` for unsaved changes).
+#[tauri::command]
+fn set_title(window: tauri::WebviewWindow, title: String) {
+    let _ = window.set_title(&title);
+}
+
+/// File / Edit / View. File and View items are handled by the page (same functions as the toolbar).
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str, accel: Option<&str>| {
+        let mut b = MenuItemBuilder::with_id(id, text);
+        if let Some(a) = accel {
+            b = b.accelerator(a);
+        }
+        b.build(app)
+    };
+    // Save / Open / Save as are not given accelerators: the page already handles ⌘/Ctrl+S, +O, +⇧S
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&item("new", "New", None)?)
+        .item(&item("open", "Open…", None)?)
+        .item(&item("save", "Save", None)?)
+        .item(&item("save_as", "Save as…", None)?)
+        .separator()
+        .item(&item("quit", "Quit", None)?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item("preview", "Preview", None)?)
+        .item(&item("results", "Results", None)?)
+        .item(&item("theme", "Theme", None)?)
+        .build()?;
+    MenuBuilder::new(app).items(&[&file, &edit, &view]).build()
+}
+
 #[tauri::command]
 fn exit_app(app: AppHandle) {
     app.exit(0);
@@ -107,8 +149,22 @@ pub fn run() {
             pick_open,
             pick_save,
             ask_unsaved,
+            set_title,
             exit_app
         ])
+        .menu(build_menu)
+        .on_menu_event(|app, event| {
+            let id = event.id().0.as_str();
+            if let Some(w) = app.get_webview_window("main") {
+                let js = if id == "quit" {
+                    // same path as closing the window: the page asks about unsaved changes
+                    "window.__kalkuelClose ? window.__kalkuelClose() : window.__TAURI_INTERNALS__.invoke('exit_app')".to_string()
+                } else {
+                    format!("window.__kalkuelMenu && window.__kalkuelMenu('{id}')")
+                };
+                let _ = w.eval(js);
+            }
+        })
         .on_window_event(|window, event| {
             // the page decides (it may ask about unsaved changes) and then calls `exit_app`
             if let WindowEvent::CloseRequested { api, .. } = event {
