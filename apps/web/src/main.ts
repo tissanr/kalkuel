@@ -12,7 +12,8 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
-import { forgetFile, hasFile, isAbort, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
+import { attachPath, forgetFile, hasFile, invoke, isAbort, onCloseRequest, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
+import { askUnsaved } from './unsaved';
 import sample from './sample.md?raw';
 
 const DOC_KEY = 'kalkuel:doc';
@@ -20,6 +21,7 @@ const NAME_KEY = 'kalkuel:name';
 const PREVIEW_KEY = 'kalkuel:preview';
 const RESULTS_KEY = 'kalkuel:results';
 const THEME_KEY = 'kalkuel:theme';
+const DIRTY_KEY = 'kalkuel:dirty';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -44,7 +46,7 @@ const store = {
 // File state
 
 let fileName = store.get(NAME_KEY) ?? 'Untitled.md';
-let dirty = false;
+let dirty = store.get(DIRTY_KEY) === '1'; // kept across restarts: text never saved to a file stays "unsaved"
 
 function setFileName(name: string) {
   fileName = name;
@@ -54,7 +56,13 @@ function setFileName(name: string) {
 }
 function setDirty(d: boolean) {
   dirty = d;
+  store.set(DIRTY_KEY, d ? '1' : '0');
   $('dirty').hidden = !d;
+}
+/** Unsaved changes worth asking about: an empty document or the unchanged example is not. */
+function hasUnsaved() {
+  const text = view.state.doc.toString();
+  return dirty && text !== '' && text !== sample;
 }
 
 // ---------------------------------------------------------------------------
@@ -104,14 +112,22 @@ function setDoc(text: string, name: string) {
 // ---------------------------------------------------------------------------
 // Commands
 
-function newDoc() {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
+/** Before the text is replaced or the window closes: true if that may go ahead. */
+async function mayReplace() {
+  if (!hasUnsaved()) return true;
+  const choice = await askUnsaved(fileName);
+  if (choice === 'save') return saveDoc();
+  return choice === 'discard';
+}
+
+async function newDoc() {
+  if (!(await mayReplace())) return;
   forgetFile();
   setDoc('', 'Untitled.md');
 }
 
 async function openDoc() {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
+  if (!(await mayReplace())) return;
   try {
     const f = await openFile();
     if (f) setDoc(f.text, f.name);
@@ -120,13 +136,16 @@ async function openDoc() {
   }
 }
 
+/** Returns true if the text was written. */
 async function saveDoc(saveAs = false) {
   const text = view.state.doc.toString();
   try {
     setFileName(await (saveAs ? saveFileAs : saveFile)(text, fileName));
     setDirty(false);
+    return true;
   } catch (e) {
     if (!isAbort(e)) alert(`Could not save file: ${e}`);
+    return false;
   }
 }
 
@@ -170,7 +189,7 @@ $('btn-theme').addEventListener('click', () => {
   applyTheme();
 });
 
-$('btn-new').addEventListener('click', newDoc);
+$('btn-new').addEventListener('click', () => void newDoc());
 $('btn-open').addEventListener('click', () => void openDoc());
 $('btn-save').addEventListener('click', () => void saveDoc());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
@@ -184,8 +203,8 @@ $<HTMLInputElement>('tg-results').addEventListener('change', (e) => {
   store.set(RESULTS_KEY, resultsOn ? 'on' : 'off');
   applyResults();
 });
-$('btn-sample').addEventListener('click', () => {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
+$('btn-sample').addEventListener('click', async () => {
+  if (!(await mayReplace())) return;
   forgetFile();
   setDoc(sample, 'Example.md');
 });
@@ -206,10 +225,18 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 setFileName(fileName);
+$('dirty').hidden = !dirty;
 applyResults();
 applyTheme();
 view.focus();
-onOpenRequest((f) => setDoc(f.text, f.name));
+onOpenRequest(async (f) => {
+  if (!(await mayReplace())) return;
+  if (f.path) attachPath(f.path);
+  setDoc(f.text, f.name);
+});
+onCloseRequest(async () => {
+  if (await mayReplace()) void invoke('exit_app');
+});
 
 // Exchange rates
 loadRates().then((s) => {

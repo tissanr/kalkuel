@@ -230,14 +230,14 @@ describe('T4 · kalkuel open', () => {
     return JSON.parse(readFileSync(p, 'utf8'));
   }
 
-  step('T4')('starts the desktop app with the absolute path of the file', async () => {
+  it('starts the desktop app with the absolute path of the file', async () => {
     const { app, log } = fakeApp();
     const doc = file('budget.md', BUDGET);
     const r = await kalkuel(['open', doc], { env: { KALKUEL_APP: app } });
     expect(r.code).toBe(0);
     expect(await waitFor(log)).toEqual([doc]);
   });
-  step('T4')('a missing file is an error with exit code 2', async () => {
+  it('a missing file is an error with exit code 2', async () => {
     const { app } = fakeApp();
     const r = await kalkuel(['open', join(tmp(), 'missing.md')], { env: { KALKUEL_APP: app } });
     expect(r.code).toBe(2);
