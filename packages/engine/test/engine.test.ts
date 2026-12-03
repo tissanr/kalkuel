@@ -115,6 +115,10 @@ describe('document', () => {
     expect(last('```calc\nfoo + 1')).toBe('ERR: Unknown: foo');
     expect(last('```calc\na = 2\na * 3')).toBe('6');
   });
+  it('missing closing parenthesis', () => {
+    expect(last('```calc\n(1 + 2')).toBe('ERR: Missing ")"');
+    expect(last('```calc\nround(1,5')).toBe('ERR: Missing ")"');
+  });
   it('inline expressions', () => {
     const r = evaluateDocument('x = 5\nThat makes `= x * 2` pieces and `= nope`.');
     expect(r.lines[1]?.inline.map((i) => i.text ?? i.error)).toEqual(['10', 'Unknown: nope']);

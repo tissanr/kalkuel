@@ -95,6 +95,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 ## 4. Editor (Markdown)
 
 - **Live preview mode** (like Obsidian): Markdown syntax is visible around the cursor and rendered elsewhere.
+  Code fences (```` ```calc ````/```` ``` ````) are hidden unless the cursor is inside the block; the info string (`calc`) shows as a small label at the top of the block.
 - Switchable: *Live preview* / *Source* / *Preview only*.
 - CommonMark + GFM: headings, lists, checkboxes, tables, code, quotes, links, images.
 - Result column on the right, can be hidden; click a result = copy to clipboard.
@@ -121,6 +122,20 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 ---
 
+## Command line
+
+`kalkuel [options] <expression…> | <file.md> | [-]`
+
+- Options may appear anywhere: `--json`, `--locale en|de`, `--offline`, `--help`, `--version`.
+- Exchange rates are loaded only when the input mentions a currency (a code such as `USD` or a symbol such as `€`). Order: today's cache → fetch `KALKUEL_RATES_URL` (5 s timeout; the result is cached) → an older cache → built-in approximate rates, with `Exchange rates: approximate (offline)` on stderr. `--offline` uses the cache if present and never fetches. The cache is `rates.json` in `KALKUEL_CACHE_DIR` (default `$XDG_CACHE_HOME/kalkuel` or `~/.cache/kalkuel`).
+- No argument or `-`: the document is read from stdin. One argument ending in `.md`, `.markdown` or `.txt`: that file. Anything else: all arguments joined with spaces form one expression.
+- Expression: the result goes to stdout (exit 0). An error or "Not a calculation" goes to stderr (exit 1).
+- Document: the input is printed unchanged, with ` → result` after each calculated line (after the `` `= expr` `` span for inline expressions). Errors show as `→ ⚠ message`; they do not change the exit code. Frontmatter `locale` overrides `--locale`.
+- `--json`: expression → `{"text"}` or `{"error"}`; document → `{"lines": [{"line", "text" | "error" | "inline": [{"text" | "error"}]}], "vars": {name: text}}` (1-based lines, only lines with a result).
+- Exit codes: 0 ok, 1 expression error, 2 unknown option or missing file.
+
+---
+
 ## 6. Technical architecture (proposal)
 
 | Layer | Technology | Reason |
@@ -129,7 +144,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 | UI | TypeScript + React (or Svelte) | |
 | Editor | **CodeMirror 6** | decorations/widgets for the result column & live preview, Markdown parser (Lezer) built in |
 | Calculation engine | **own parser in TypeScript** (Pratt parser) | Numi syntax (`of`, `in`, `%`, labels) doesn't fit the mathjs grammar |
-| Units / numbers | own unit system, `decimal.js` for precision | no float errors with money |
+| Units / numbers | own unit system, `decimal.js` for exact decimal arithmetic (40 significant digits, round half up) | no float errors with money |
 | Currencies | e.g. frankfurter.app / ECB rates, cached daily | free, no API key |
 
 The engine is a **standalone package** (`packages/engine`) without UI dependencies → testable,

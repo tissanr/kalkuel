@@ -28,6 +28,22 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/** Replaces a fence's info string (```calc) with a small label. */
+class InfoWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: InfoWidget) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const s = document.createElement('span');
+    s.className = 'cm-md-codeinfo';
+    s.textContent = this.text;
+    return s;
+  }
+}
+
 const hide = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 const lineClass: Record<string, Decoration> = {};
@@ -35,7 +51,8 @@ const lineDeco = (cls: string) => (lineClass[cls] ??= Decoration.line({ class: c
 
 /**
  * Line-based styling (headings, quotes, code blocks) is always on.
- * With `hideMarkup`, Markdown syntax is hidden except on lines with the cursor (like Obsidian).
+ * With `hideMarkup`, Markdown syntax is hidden except on lines with the cursor (like Obsidian);
+ * code fences (```calc) stay hidden unless the cursor is anywhere inside their block.
  */
 function build(view: EditorView, hideMarkup: boolean): DecorationSet {
   const { state } = view;
@@ -76,6 +93,18 @@ function build(view: EditorView, hideMarkup: boolean): DecorationSet {
             if (l === first) cls += ' cm-md-codeblock-first';
             if (l === last) cls += ' cm-md-codeblock-last';
             decos.push(lineDeco(cls).range(state.doc.line(l).from));
+          }
+          // Fences are markup too: hidden unless the cursor is inside the block.
+          let blockActive = false;
+          for (let l = first; l <= last; l++) if (active.has(l)) blockActive = true;
+          if (hideMarkup && !blockActive) {
+            for (let c = node.node.firstChild; c; c = c.nextSibling) {
+              if (c.name === 'CodeMark') decos.push(hide.range(c.from, c.to));
+              else if (c.name === 'CodeInfo') {
+                const info = state.sliceDoc(c.from, c.to).trim();
+                decos.push(Decoration.replace({ widget: new InfoWidget(info) }).range(c.from, c.to));
+              }
+            }
           }
           return false;
         }

@@ -444,6 +444,14 @@ svg {
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--border);
 }
+.cm-md-codeinfo {
+  font-family: var(--sans);
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .cm-md-codeblock .cm-calc-result {
   font-family: var(--sans);
 }

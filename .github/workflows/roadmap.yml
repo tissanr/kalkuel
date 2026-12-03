@@ -14,6 +14,12 @@ name: Roadmap pipeline
 # Runs on a Claude Pro/Max subscription: needs the secret CLAUDE_CODE_OAUTH_TOKEN
 # (from `claude setup-token`). Never uses more than USAGE_LIMIT of the subscription:
 # it doesn't start above it, and stops Claude when the 5-hour or weekly usage reaches it.
+#
+# Security: three jobs on three fresh machines. `implement` runs Claude and all code it
+# writes or installs: it gets the Claude token but only a read-only GitHub token, and hands
+# over nothing but a patch. `publish` applies that patch on a clean checkout, runs no code
+# from the repository, and is the only job that can write to GitHub. Anything Claude's
+# processes leave behind (git hooks, $GITHUB_ENV, PATH) dies with the implement machine.
 
 on:
   schedule:
@@ -30,44 +36,29 @@ concurrency:
   group: roadmap
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  actions: write # to start the next run
+permissions: {} # each job asks for exactly what it needs
 
 env:
   USAGE_LIMIT: '0.75'
   BASE: dev
 
 jobs:
-  step:
+  pick:
     if: github.event_name != 'issues' || github.event.label.name == 'claude:run'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    permissions:
+      issues: write # removes the claude:run label
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pick.outputs.number }}
+      model: ${{ steps.pick.outputs.model }}
+      title: ${{ steps.pick.outputs.title }}
+      desktop: ${{ steps.pick.outputs.desktop }}
     steps:
-      - name: Check the Claude token
-        run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN is missing. Run 'claude setup-token', then: gh secret set CLAUDE_CODE_OAUTH_TOKEN -R ${{ github.repository }}"
-            exit 1
-          fi
-
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ env.BASE }}
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm install -g @anthropic-ai/claude-code
-
       - name: Pick the issue
         id: pick
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_ISSUE: ${{ github.event.inputs.issue || github.event.issue.number }}
         run: |
           set -euo pipefail
@@ -99,89 +90,180 @@ jobs:
             echo "number=$N"
             echo "model=$ID"
             echo "title=$(jq -r .title "$RUNNER_TEMP/issue.json")"
-            echo "branch=roadmap/issue-$N-${{ github.run_id }}"
+            echo "desktop=$(jq -r '[.labels[].name] | index("desktop") != null' "$RUNNER_TEMP/issue.json")"
           } >> "$GITHUB_OUTPUT"
           echo "Issue #$N → $ID"
 
+  implement:
+    needs: pick
+    if: needs.pick.outputs.number
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    outputs:
+      paused: ${{ steps.claude.outputs.stopped == 'true' }} # stopped mid-work at the usage limit
+      usage: ${{ steps.claude.outputs.usage }}
+      done: ${{ steps.handover.outcome == 'success' }} # a checked patch is ready
+    steps:
+      - name: Check the Claude token
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN is missing. Run 'claude setup-token', then: gh secret set CLAUDE_CODE_OAUTH_TOKEN -R ${{ github.repository }}"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BASE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install -g @anthropic-ai/claude-code
+
       - name: Check Claude usage
         id: usage
-        if: steps.pick.outputs.number
         run: node .github/scripts/claude-with-limit.mjs check
 
       - name: Install
-        if: steps.pick.outputs.number && steps.usage.outputs.stopped != 'true'
+        if: steps.usage.outputs.stopped != 'true'
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          git checkout -b "${{ steps.pick.outputs.branch }}"
+
+      # Issues labelled `desktop` get Rust, the Tauri libraries, tauri-driver and a display,
+      # even before apps/desktop exists. Workflow files can't be changed by the pipeline itself.
+      - uses: ./.github/actions/desktop-toolchain
+        if: steps.usage.outputs.stopped != 'true'
+        with:
+          force: ${{ needs.pick.outputs.desktop }}
 
       - name: Claude implements the step
         id: claude
-        if: steps.pick.outputs.number && steps.usage.outputs.stopped != 'true'
+        if: steps.usage.outputs.stopped != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the issue text
+          N: ${{ needs.pick.outputs.number }}
         run: |
           set -euo pipefail
+          gh issue view "$N" -R "${{ github.repository }}" --json title,body > "$RUNNER_TEMP/issue.json"
+          unset GH_TOKEN
           P="$RUNNER_TEMP/prompt.md"
           {
-            echo "Implement roadmap issue #${{ steps.pick.outputs.number }} in this repository."
+            echo "Implement roadmap issue #$N in this repository."
             echo
             echo "Read ROADMAP.md first. Do exactly this one step, nothing more, as simply as possible."
             echo "The step is done when:"
-            echo "- every acceptance test tagged with this step's name (e.g. bug: 'D2') passes and its tag is deleted"
-            echo "  (packages/engine/test/decimal.test.ts, apps/web/e2e/decimal.spec.ts)"
+            echo "- every acceptance test tagged with this step's name (e.g. bug: 'C1') passes and its tag is deleted"
+            echo "  (the Tests section of ROADMAP.md says where they live)"
             echo "- \`npm run ci\` passes (typecheck, engine tests, browser tests)"
             echo "Do not weaken, skip or delete other tests. Do not commit or push; the workflow does that."
+            echo "Add a changelog entry exactly as AGENTS.md describes (file changelog.d/<today>-<step>.md, e.g. 2026-12-03-c1.md)."
             echo "When finished, write a short summary of what you changed to pr-summary.md in the repo root."
             echo
             echo "--- Issue ---"
             jq -r '"# " + .title + "\n\n" + .body' "$RUNNER_TEMP/issue.json"
           } > "$P"
           node .github/scripts/claude-with-limit.mjs run "$(cat "$P")" \
-            --model "${{ steps.pick.outputs.model }}" \
+            --model "${{ needs.pick.outputs.model }}" \
             --max-turns 120 \
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*),Bash(rm:*),Bash(mkdir:*)"
-
-      - name: Paused at the usage limit
-        if: steps.claude.outputs.stopped == 'true'
-        env:
-          USAGE: ${{ steps.claude.outputs.usage }}
-        run: |
-          gh issue comment ${{ steps.pick.outputs.number }} -R ${{ github.repository }} --body \
-            "Paused: Claude usage reached $USAGE (limit $(awk "BEGIN{print $USAGE_LIMIT*100}")%). The work was discarded; the next scheduled run starts this step again."
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(git diff:*),Bash(git status:*),Bash(rm:*),Bash(mkdir:*),Bash(cargo:*)"
 
       - name: Gate – CI must pass
         if: steps.claude.outcome == 'success' && steps.claude.outputs.stopped != 'true'
-        run: npm run ci
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: '' # the gate runs code Claude wrote
+        run: |
+          npm run ci
+          node .github/scripts/changelog.mjs check HEAD
 
-      - name: Open the PR and merge it into dev
+      - name: Hand over the change as a patch
+        id: handover
         if: steps.claude.outcome == 'success' && steps.claude.outputs.stopped != 'true'
         env:
-          TITLE: ${{ steps.pick.outputs.title }}
+          CLAUDE_CODE_OAUTH_TOKEN: ''
         run: |
           set -euo pipefail
-          N=${{ steps.pick.outputs.number }}
-          B="${{ steps.pick.outputs.branch }}"
-          SUMMARY=$(cat pr-summary.md 2>/dev/null || echo "(no summary)"); rm -f pr-summary.md
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p "$RUNNER_TEMP/out"
+          mv pr-summary.md "$RUNNER_TEMP/out/summary.md" 2>/dev/null || echo "(no summary)" > "$RUNNER_TEMP/out/summary.md"
           git add -A
           if git diff --cached --quiet; then echo "Claude made no changes." >&2; exit 1; fi
+          git diff --cached --binary > "$RUNNER_TEMP/out/change.patch"
+          git diff --cached --stat
+      - uses: actions/upload-artifact@v4
+        if: steps.claude.outcome == 'success' && steps.claude.outputs.stopped != 'true'
+        with:
+          name: change
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  publish:
+    needs: [pick, implement]
+    if: always() && needs.pick.outputs.number
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write # to start the next run
+    env:
+      GH_TOKEN: ${{ github.token }}
+      N: ${{ needs.pick.outputs.number }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Paused at the usage limit
+        if: needs.implement.outputs.paused == 'true'
+        env:
+          USAGE: ${{ needs.implement.outputs.usage }}
+        run: |
+          gh issue comment "$N" -R "$R" --body \
+            "Paused: Claude usage reached $USAGE (limit $(awk "BEGIN{print $USAGE_LIMIT*100}")%). The work was discarded; the next scheduled run starts this step again."
+
+      # From here on nothing from the patch is executed: it is only applied, committed and pushed.
+      - uses: actions/checkout@v5
+        if: needs.implement.outputs.done == 'true'
+        with:
+          ref: ${{ env.BASE }}
+      - uses: actions/download-artifact@v4
+        if: needs.implement.outputs.done == 'true'
+        with:
+          name: change
+          path: ${{ runner.temp }}/in
+
+      - name: Open the PR and merge it into dev
+        if: needs.implement.outputs.done == 'true'
+        env:
+          TITLE: ${{ needs.pick.outputs.title }}
+          MODEL: ${{ needs.pick.outputs.model }}
+        run: |
+          set -euo pipefail
+          B="roadmap/issue-$N-${{ github.run_id }}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b "$B"
+          git apply --index "$RUNNER_TEMP/in/change.patch"
           git commit -q -m "$TITLE" -m "Closes #$N" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
           git push -q origin "$B"
           printf '%s\n\nCloses #%s\n\nModel: `%s` · `npm run ci` passed in the pipeline run: %s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' \
-            "$SUMMARY" "$N" "${{ steps.pick.outputs.model }}" \
-            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > "$RUNNER_TEMP/body.md"
+            "$(cat "$RUNNER_TEMP/in/summary.md")" "$N" "$MODEL" \
+            "${{ github.server_url }}/$R/actions/runs/${{ github.run_id }}" > "$RUNNER_TEMP/body.md"
           PR=$(gh pr create --base "$BASE" --head "$B" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md" --label roadmap)
-          # The gate above already ran the full CI on exactly this commit.
+          # The gate in `implement` already ran the full CI on exactly this change.
           gh pr merge "$PR" --squash --delete-branch
           # "Closes #N" only fires on the default branch, so close the issue explicitly.
-          gh issue close "$N" -R "${{ github.repository }}" --comment "Merged into \`$BASE\` in $PR. Reaches \`main\` with the next release."
+          gh issue close "$N" -R "$R" --comment "Merged into \`$BASE\` in $PR. Reaches \`main\` with the next release."
           # Runs started by GITHUB_TOKEN don't trigger workflows, except workflow_dispatch.
-          gh workflow run roadmap.yml -R "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          gh workflow run roadmap.yml -R "$R" --ref "${{ github.ref_name }}"
 
       - name: Mark the issue blocked on failure
-        if: failure() && steps.pick.outputs.number
+        if: failure() || needs.implement.result == 'failure' || needs.implement.result == 'cancelled'
         run: |
-          gh issue edit ${{ steps.pick.outputs.number }} -R ${{ github.repository }} --add-label blocked
-          gh issue comment ${{ steps.pick.outputs.number }} -R ${{ github.repository }} --body \
-            "The pipeline could not finish this step: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          gh issue edit "$N" -R "$R" --add-label blocked
+          gh issue comment "$N" -R "$R" --body \
+            "The pipeline could not finish this step: ${{ github.server_url }}/$R/actions/runs/${{ github.run_id }}
           Remove the \`blocked\` label to let the scheduled run try again, or add \`claude:run\` to retry now."
