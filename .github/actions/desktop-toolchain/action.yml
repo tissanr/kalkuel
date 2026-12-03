@@ -26,9 +26,24 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq \
-          libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev \
-          libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb
+        # Package names change between Ubuntu releases: take the first one this image has.
+        has() { [ -n "$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ && $2 != "(none)"')" ]; }
+        pick() { for p in "$@"; do if has "$p"; then echo "$p"; return; fi; done; echo "::error::none of these packages exists: $*" >&2; return 1; }
+        PKGS="build-essential file libxdo-dev libssl-dev librsvg2-dev xvfb"
+        PKGS="$PKGS $(pick libwebkit2gtk-4.1-dev)"
+        PKGS="$PKGS $(pick webkitgtk-webdriver webkit2gtk-driver)"
+        # Only needed for a tray icon; optional.
+        for p in libayatana-appindicator3-dev libappindicator3-dev; do if has "$p"; then PKGS="$PKGS $p"; break; fi; done
+        echo "Installing: $PKGS"
+        # shellcheck disable=SC2086
+        sudo apt-get install -y -qq $PKGS
+        # tauri-driver looks for WebKitWebDriver on PATH; some releases install it elsewhere.
+        if ! command -v WebKitWebDriver >/dev/null; then
+          D=$(find /usr/lib /usr/libexec -name WebKitWebDriver -type f 2>/dev/null | head -1)
+          [ -n "$D" ] || { echo "::error::WebKitWebDriver not found"; exit 1; }
+          sudo ln -s "$D" /usr/local/bin/WebKitWebDriver
+        fi
+        command -v WebKitWebDriver
 
     - name: Cache Rust builds and tauri-driver
       if: steps.need.outputs.on
