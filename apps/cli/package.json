@@ -8,12 +8,17 @@
     "kalkuel": "dist/kalkuel.mjs"
   },
   "scripts": {
-    "test": "vitest run"
+    "build": "rolldown src/main.ts --platform node --format esm --file dist/kalkuel.mjs --banner \"#!/usr/bin/env node\"",
+    "test": "npm run build && vitest run",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalkuel/engine": "*"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
+    "rolldown": "^1.2.19",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   }
 }

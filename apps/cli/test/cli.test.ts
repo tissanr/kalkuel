@@ -22,37 +22,37 @@ That makes \`= rent * 12\` per year.
 `;
 
 describe('C1 · expressions', () => {
-  step('C1')('prints the result of an expression', async () => {
+  it('prints the result of an expression', async () => {
     expect(await kalkuel(['19.99 € * 3'])).toMatchObject({ stdout: '€59.97\n', code: 0 });
   });
-  step('C1')('joins several arguments with spaces', async () => {
+  it('joins several arguments with spaces', async () => {
     expect(await kalkuel(['2', '+', '3'])).toMatchObject({ stdout: '5\n', code: 0 });
   });
-  step('C1')('calculates with exact decimals', async () => {
+  it('calculates with exact decimals', async () => {
     expect(await kalkuel(['0.1 + 0.2'])).toMatchObject({ stdout: '0.3\n', code: 0 });
   });
-  step('C1')('converts currencies (approximate rates when offline)', async () => {
+  it('converts currencies (approximate rates when offline)', async () => {
     expect(await kalkuel(['10 € in USD'])).toMatchObject({ stdout: '$11.60\n', code: 0 });
   });
-  step('C1')('--locale de uses German number format', async () => {
+  it('--locale de uses German number format', async () => {
     expect(await kalkuel(['--locale', 'de', '1.234,5 + 1'])).toMatchObject({ stdout: '1.235,5\n', code: 0 });
   });
-  step('C1')('an error goes to stderr with exit code 1', async () => {
+  it('an error goes to stderr with exit code 1', async () => {
     const r = await kalkuel(['1 / 0']);
     expect(r).toMatchObject({ stdout: '', code: 1 });
     expect(r.stderr).toContain('Division by zero');
   });
-  step('C1')('text that is not a calculation is an error', async () => {
+  it('text that is not a calculation is an error', async () => {
     const r = await kalkuel(['hello world']);
     expect(r).toMatchObject({ stdout: '', code: 1 });
     expect(r.stderr).toContain('Not a calculation');
   });
-  step('C1')('--json prints the result as JSON', async () => {
+  it('--json prints the result as JSON', async () => {
     const r = await kalkuel(['--json', '2 + 3']);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ text: '5' });
   });
-  step('C1')('--json prints an error as JSON with exit code 1', async () => {
+  it('--json prints an error as JSON with exit code 1', async () => {
     const r = await kalkuel(['--json', '1 / 0']);
     expect(r.code).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'Division by zero' });
@@ -60,7 +60,7 @@ describe('C1 · expressions', () => {
 });
 
 describe('C1 · documents', () => {
-  step('C1')('a file is printed with each result after its source', async () => {
+  it('a file is printed with each result after its source', async () => {
     const r = await kalkuel([file('budget.md', BUDGET)]);
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(`# Budget
@@ -72,23 +72,23 @@ rent + utilities → €1,530.00
 That makes \`= rent * 12\` → €15,000.00 per year.
 `);
   });
-  step('C1')('errors in a file are shown on their line, exit code stays 0', async () => {
+  it('errors in a file are shown on their line, exit code stays 0', async () => {
     const r = await kalkuel([file('e.md', 'a = 2\n1 / 0\n')]);
     expect(r).toMatchObject({ stdout: 'a = 2 → 2\n1 / 0 → ⚠ Division by zero\n', code: 0 });
   });
-  step('C1')('frontmatter sets the locale of a file', async () => {
+  it('frontmatter sets the locale of a file', async () => {
     const r = await kalkuel([file('de.md', '---\nlocale: de\n---\n1.234,5 + 1\n')]);
     expect(r).toMatchObject({ stdout: '---\nlocale: de\n---\n1.234,5 + 1 → 1.235,5\n', code: 0 });
   });
-  step('C1')('reads the document from stdin without arguments', async () => {
+  it('reads the document from stdin without arguments', async () => {
     const r = await kalkuel([], { input: 'a = 2\na * 3\n' });
     expect(r).toMatchObject({ stdout: 'a = 2 → 2\na * 3 → 6\n', code: 0 });
   });
-  step('C1')('reads the document from stdin with "-"', async () => {
+  it('reads the document from stdin with "-"', async () => {
     const r = await kalkuel(['-'], { input: '10\n20\nsum\n' });
     expect(r).toMatchObject({ stdout: '10 → 10\n20 → 20\nsum → 30\n', code: 0 });
   });
-  step('C1')('--json prints the results of a document', async () => {
+  it('--json prints the results of a document', async () => {
     const r = await kalkuel(['--json', file('budget.md', BUDGET)]);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({
@@ -101,11 +101,11 @@ That makes \`= rent * 12\` → €15,000.00 per year.
       vars: { rent: '€1,250.00', utilities: '€280.00' },
     });
   });
-  step('C1')('--json shows errors of a document', async () => {
+  it('--json shows errors of a document', async () => {
     const r = await kalkuel(['--json', '-'], { input: '1 / 0\n' });
     expect(JSON.parse(r.stdout)).toEqual({ lines: [{ line: 1, error: 'Division by zero' }], vars: {} });
   });
-  step('C1')('a missing .md file is an error with exit code 2', async () => {
+  it('a missing .md file is an error with exit code 2', async () => {
     const r = await kalkuel([join(tmp(), 'missing.md')]);
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/not found/i);
@@ -113,16 +113,16 @@ That makes \`= rent * 12\` → €15,000.00 per year.
 });
 
 describe('C1 · options', () => {
-  step('C1')('--help shows the usage', async () => {
+  it('--help shows the usage', async () => {
     const r = await kalkuel(['--help']);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('Usage: kalkuel');
   });
-  step('C1')('--version prints the version', async () => {
+  it('--version prints the version', async () => {
     const r = await kalkuel(['--version']);
     expect(r).toMatchObject({ stdout: '0.1.0\n', code: 0 });
   });
-  step('C1')('an unknown option is an error with exit code 2', async () => {
+  it('an unknown option is an error with exit code 2', async () => {
     const r = await kalkuel(['--nope', '1 + 1']);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('Unknown option: --nope');
@@ -168,7 +168,7 @@ describe('C2 · exchange rates', () => {
       await server.close();
     }
   });
-  step('C2')('--offline never asks the server', async () => {
+  it('--offline never asks the server', async () => {
     const server = await ratesServer({ rates: { USD: 1.25 } });
     try {
       const r = await kalkuel(['--offline', '10 € in USD'], { env: { KALKUEL_RATES_URL: server.url } });
@@ -178,7 +178,7 @@ describe('C2 · exchange rates', () => {
       await server.close();
     }
   });
-  step('C2')('calculations without currencies never ask the server', async () => {
+  it('calculations without currencies never ask the server', async () => {
     const server = await ratesServer({ rates: { USD: 1.25 } });
     try {
       expect(await kalkuel(['2 + 3'], { env: { KALKUEL_RATES_URL: server.url } })).toMatchObject({ stdout: '5\n' });

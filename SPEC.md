@@ -122,6 +122,19 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 ---
 
+## Command line
+
+`kalkuel [options] <expression…> | <file.md> | [-]`
+
+- Options may appear anywhere: `--json`, `--locale en|de`, `--offline` (accepted; rates are always the built-in ones for now), `--help`, `--version`.
+- No argument or `-`: the document is read from stdin. One argument ending in `.md`, `.markdown` or `.txt`: that file. Anything else: all arguments joined with spaces form one expression.
+- Expression: the result goes to stdout (exit 0). An error or "Not a calculation" goes to stderr (exit 1).
+- Document: the input is printed unchanged, with ` → result` after each calculated line (after the `` `= expr` `` span for inline expressions). Errors show as `→ ⚠ message`; they do not change the exit code. Frontmatter `locale` overrides `--locale`.
+- `--json`: expression → `{"text"}` or `{"error"}`; document → `{"lines": [{"line", "text" | "error" | "inline": [{"text" | "error"}]}], "vars": {name: text}}` (1-based lines, only lines with a result).
+- Exit codes: 0 ok, 1 expression error, 2 unknown option or missing file.
+
+---
+
 ## 6. Technical architecture (proposal)
 
 | Layer | Technology | Reason |

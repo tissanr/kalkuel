@@ -16,6 +16,19 @@ npm run build      # production build to apps/web/dist
 - `packages/engine` – calculation engine without UI (lexer, parser, units, currencies, Markdown line detection)
 - `apps/web` – editor (Vite + CodeMirror 6) with live preview, result column, autocompletion, light/dark theme
 
+- `apps/cli` – the `kalkuel` command (see below)
+
+## Command line
+
+```bash
+npm run build -w @kalkuel/cli      # builds apps/cli/dist/kalkuel.mjs
+kalkuel '19.99 € * 3'              # → €59.97
+kalkuel budget.md                  # prints the document with results after each line (" → ")
+cat notes.md | kalkuel --json      # results as JSON
+```
+
+Options: `--json`, `--locale en|de`, `--offline` (no effect yet), `--help`, `--version`. Exit codes: 0 ok, 1 calculation error (expression), 2 usage error or missing file. See SPEC.md, "Command line".
+
 ## What gets calculated
 
 - Every line that reads entirely as a calculation (prose is ignored); `Label: expression` and list items work too
