@@ -190,23 +190,23 @@ describe('C2 · exchange rates', () => {
 });
 
 describe('C3 · interactive REPL', () => {
-  step('C3')('prints one result per line, nothing for prose', async () => {
+  it('prints one result per line, nothing for prose', async () => {
     const r = await kalkuel(['--repl'], { input: 'a = 2\na * 3\nhello\n1 / 0\n' });
     expect(r).toMatchObject({ stdout: '2\n6\n⚠ Division by zero\n', code: 0 });
   });
-  step('C3')('earlier lines count for sum and prev', async () => {
+  it('earlier lines count for sum and prev', async () => {
     const r = await kalkuel(['--repl'], { input: '10\n20\nsum\nprev * 2\n' });
     expect(r).toMatchObject({ stdout: '10\n20\n30\n60\n', code: 0 });
   });
-  step('C3')(':clear forgets everything', async () => {
+  it(':clear forgets everything', async () => {
     const r = await kalkuel(['--repl'], { input: 'a = 2\n:clear\na + 1\n' });
     expect(r).toMatchObject({ stdout: '2\n⚠ Unknown: a\n', code: 0 });
   });
-  step('C3')(':quit ends the session', async () => {
+  it(':quit ends the session', async () => {
     const r = await kalkuel(['--repl'], { input: '1 + 1\n:quit\n2 + 2\n' });
     expect(r).toMatchObject({ stdout: '2\n', code: 0 });
   });
-  step('C3')('--locale de works in the REPL', async () => {
+  it('--locale de works in the REPL', async () => {
     const r = await kalkuel(['--repl', '--locale', 'de'], { input: '1,5 * 2\n' });
     expect(r).toMatchObject({ stdout: '3\n', code: 0 });
   });
