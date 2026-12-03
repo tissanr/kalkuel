@@ -1,6 +1,5 @@
 import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/inter/opsz-italic.css';
-import '@fontsource-variable/jetbrains-mono';
 import './style.css';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, drawSelection, dropCursor, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
@@ -246,6 +245,11 @@ if (inTauri && /Mac/.test(navigator.platform)) {
   document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
 }
 view.focus();
+// Start at the top (the desktop webview may restore a scroll position or scroll on focus)
+const toTop = () => (view.scrollDOM.scrollTop = 0);
+toTop();
+requestAnimationFrame(toTop);
+window.addEventListener('load', toTop, { once: true });
 onMenuCommand((id) => {
   if (id === 'new') void newDoc();
   else if (id === 'open') void openDoc();
