@@ -12,7 +12,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
-import { attachPath, forgetFile, hasFile, invoke, isAbort, onCloseRequest, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
+import { attachPath, forgetFile, hasFile, inTauri, invoke, isAbort, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
 import { askUnsaved } from './unsaved';
 import sample from './sample.md?raw';
 
@@ -52,12 +52,19 @@ function setFileName(name: string) {
   fileName = name;
   store.set(NAME_KEY, name);
   $('filename').textContent = name;
-  document.title = `${name} – Kalkül`;
+  updateTitle();
+}
+/** `name.md – Kalkül`, with `•` in front while there are unsaved changes (also the native window title). */
+function updateTitle() {
+  const title = `${dirty ? '• ' : ''}${fileName} – Kalkül`;
+  document.title = title;
+  if (inTauri) void invoke('set_title', { title });
 }
 function setDirty(d: boolean) {
   dirty = d;
   store.set(DIRTY_KEY, d ? '1' : '0');
   $('dirty').hidden = !d;
+  updateTitle();
 }
 /** Unsaved changes worth asking about: an empty document or the unchanged example is not. */
 function hasUnsaved() {
@@ -183,26 +190,31 @@ function applyTheme() {
   btn.title = `Theme: ${t.label} – click for ${themes[t.next].label}`;
 }
 
-$('btn-theme').addEventListener('click', () => {
+function cycleTheme() {
   theme = themes[theme].next;
   store.set(THEME_KEY, theme);
   applyTheme();
-});
+}
+function setPreview(on: boolean) {
+  previewOn = on;
+  store.set(PREVIEW_KEY, on ? 'on' : 'off');
+  $<HTMLInputElement>('tg-preview').checked = on;
+  view.dispatch({ effects: previewCompartment.reconfigure(livePreview(on)) });
+}
+function setResults(on: boolean) {
+  resultsOn = on;
+  store.set(RESULTS_KEY, on ? 'on' : 'off');
+  applyResults();
+}
+
+$('btn-theme').addEventListener('click', cycleTheme);
 
 $('btn-new').addEventListener('click', () => void newDoc());
 $('btn-open').addEventListener('click', () => void openDoc());
 $('btn-save').addEventListener('click', () => void saveDoc());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
-$<HTMLInputElement>('tg-preview').addEventListener('change', (e) => {
-  previewOn = (e.target as HTMLInputElement).checked;
-  store.set(PREVIEW_KEY, previewOn ? 'on' : 'off');
-  view.dispatch({ effects: previewCompartment.reconfigure(livePreview(previewOn)) });
-});
-$<HTMLInputElement>('tg-results').addEventListener('change', (e) => {
-  resultsOn = (e.target as HTMLInputElement).checked;
-  store.set(RESULTS_KEY, resultsOn ? 'on' : 'off');
-  applyResults();
-});
+$<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
+$<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
 $('btn-sample').addEventListener('click', async () => {
   if (!(await mayReplace())) return;
   forgetFile();
@@ -228,7 +240,21 @@ setFileName(fileName);
 $('dirty').hidden = !dirty;
 applyResults();
 applyTheme();
+// Desktop on macOS: the traffic lights sit inside the toolbar (see style.css)
+if (inTauri && /Mac/.test(navigator.platform)) {
+  document.documentElement.classList.add('desktop-mac');
+  document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
+}
 view.focus();
+onMenuCommand((id) => {
+  if (id === 'new') void newDoc();
+  else if (id === 'open') void openDoc();
+  else if (id === 'save') void saveDoc();
+  else if (id === 'save_as') void saveDoc(true);
+  else if (id === 'preview') setPreview(!previewOn);
+  else if (id === 'results') setResults(!resultsOn);
+  else if (id === 'theme') cycleTheme();
+});
 onOpenRequest(async (f) => {
   if (!(await mayReplace())) return;
   if (f.path) attachPath(f.path);

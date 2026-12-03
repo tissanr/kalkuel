@@ -82,6 +82,10 @@ button {
   backdrop-filter: saturate(1.4) blur(12px);
   flex-wrap: wrap;
 }
+/* Desktop app on macOS: no system title bar; the traffic lights (about 78px wide) sit inside the toolbar */
+.desktop-mac .bar {
+  padding-left: 78px;
+}
 .brand {
   display: flex;
   align-items: center;

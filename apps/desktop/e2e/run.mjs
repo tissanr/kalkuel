@@ -87,6 +87,15 @@ const fileTests = {
     await b.keys(['Control', 's']);
     await b.waitUntil(() => readFileSync(file, 'utf8').includes('saved = 7'), { timeoutMsg: 'file not written' });
   },
+  async 'the window title follows file name and unsaved state'(b, file) {
+    await b.waitUntil(async () => (await b.getTitle()) === 'launch.md – Kalkül', { timeoutMsg: `title: ${await b.getTitle()}` });
+    await (await b.$('.cm-content')).click();
+    await b.keys(['Control', 'End']);
+    await b.keys('\nt = 1');
+    await b.waitUntil(async () => (await b.getTitle()) === '• launch.md – Kalkül', { timeoutMsg: `no • in: ${await b.getTitle()}` });
+    await b.keys(['Control', 's']);
+    await b.waitUntil(async () => (await b.getTitle()) === 'launch.md – Kalkül', { timeoutMsg: `• stayed: ${await b.getTitle()}` });
+  },
   async 'a second start with another file opens it in the running window'(b, file, env) {
     await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
       timeoutMsg: 'first file not opened',

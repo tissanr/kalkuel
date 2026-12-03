@@ -121,6 +121,11 @@ export function onOpenRequest(cb: (file: Opened) => void) {
   void invoke('launch_file').then((p) => p && open(p as string));
 }
 
+/** Called with the id of a native menu item the user chose (desktop). */
+export function onMenuCommand(cb: (id: string) => void) {
+  if (tauri) (w as unknown as { __kalkuelMenu: typeof cb }).__kalkuelMenu = cb;
+}
+
 /** Called when the desktop window is asked to close. */
 export function onCloseRequest(cb: () => void) {
   if (tauri) (w as unknown as { __kalkuelClose: typeof cb }).__kalkuelClose = cb;
