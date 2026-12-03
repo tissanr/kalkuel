@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { evaluateDocument, type Locale } from '@kalkuel/engine';
 import pkg from '../package.json' with { type: 'json' };
+import { loadRates, mentionsCurrency } from './rates';
 
 const HELP = `Usage: kalkuel [options] <expression…>
        kalkuel [options] <file.md>
@@ -74,7 +75,7 @@ function printDocument(src: string, locale: Locale | undefined, json: boolean) {
   return out.join('\n');
 }
 
-function run(argv: string[]): { out?: string; err?: string; code: number } {
+async function run(argv: string[]): Promise<{ out?: string; err?: string; code: number }> {
   const { o, rest } = parseArgs(argv);
   if (o.help) return { out: HELP, code: 0 };
   if (o.version) return { out: `${pkg.version}\n`, code: 0 };
@@ -90,19 +91,24 @@ function run(argv: string[]): { out?: string; err?: string; code: number } {
         throw new UsageError(`File not found: ${rest[0]}`);
       }
     } else src = readStdin();
-    return { out: printDocument(src, o.locale, o.json), code: 0 };
+    const note = mentionsCurrency(src) ? await loadRates(o.offline) : undefined;
+    return { out: printDocument(src, o.locale, o.json), err: note, code: 0 };
   }
 
-  const line = evaluateDocument(rest.join(' '), { locale: o.locale }).lines[0];
+  const text = rest.join(' ');
+  const note = mentionsCurrency(text) ? await loadRates(o.offline) : undefined;
+  const line = evaluateDocument(text, { locale: o.locale }).lines[0];
   const error = !line ? 'Not a calculation' : line.error;
   if (error !== undefined) {
-    return o.json ? { out: JSON.stringify({ error }) + '\n', code: 1 } : { err: `${error}\n`, code: 1 };
+    return o.json
+      ? { out: JSON.stringify({ error }) + '\n', err: note, code: 1 }
+      : { err: `${note ?? ''}${error}\n`, code: 1 };
   }
-  return { out: o.json ? JSON.stringify({ text: line!.text }) + '\n' : `${line!.text}\n`, code: 0 };
+  return { out: o.json ? JSON.stringify({ text: line!.text }) + '\n' : `${line!.text}\n`, err: note, code: 0 };
 }
 
 try {
-  const r = run(process.argv.slice(2));
+  const r = await run(process.argv.slice(2));
   if (r.out) process.stdout.write(r.out);
   if (r.err) process.stderr.write(r.err);
   process.exitCode = r.code;
