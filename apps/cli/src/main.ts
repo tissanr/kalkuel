@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { evaluateDocument, type Locale } from '@kalkuel/engine';
 import pkg from '../package.json' with { type: 'json' };
 import { loadRates, mentionsCurrency } from './rates';
@@ -75,11 +76,42 @@ function printDocument(src: string, locale: Locale | undefined, json: boolean) {
   return out.join('\n');
 }
 
+async function repl(locale: Locale | undefined, offline: boolean) {
+  const tty = Boolean(process.stdin.isTTY);
+  const rl = createInterface({ input: process.stdin, output: tty ? process.stdout : undefined, prompt: '> ', terminal: tty });
+  let lines: string[] = [];
+  let ratesLoaded = false;
+  const show = (r: { text?: string; error?: string }) => (r.error !== undefined ? `⚠ ${r.error}` : r.text);
+  if (tty) rl.prompt();
+  for await (const input of rl) {
+    const cmd = input.trim();
+    if (cmd === ':quit') break;
+    if (cmd === ':clear') lines = [];
+    else {
+      lines.push(input);
+      let note: string | undefined;
+      if (!ratesLoaded && mentionsCurrency(input)) {
+        ratesLoaded = true;
+        note = await loadRates(offline);
+      }
+      if (note) process.stderr.write(note);
+      const l = evaluateDocument(lines.join('\n'), { locale }).lines[lines.length - 1];
+      if (l) {
+        const out = l.mode === 'inline' ? l.inline.map(show).join(', ') : show(l);
+        if (out) process.stdout.write(out + '\n');
+      }
+    }
+    if (tty) rl.prompt();
+  }
+  rl.close();
+  return { code: 0 };
+}
+
 async function run(argv: string[]): Promise<{ out?: string; err?: string; code: number }> {
   const { o, rest } = parseArgs(argv);
   if (o.help) return { out: HELP, code: 0 };
   if (o.version) return { out: `${pkg.version}\n`, code: 0 };
-  if (o.repl) throw new UsageError('--repl is not available yet');
+  if (o.repl || (rest.length === 0 && process.stdin.isTTY)) return repl(o.locale, o.offline);
 
   const isFile = rest.length === 1 && /\.(md|markdown|txt)$/i.test(rest[0]);
   if (isFile || rest.length === 0 || (rest.length === 1 && rest[0] === '-')) {
