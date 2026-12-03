@@ -136,6 +136,13 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 ---
 
+## Desktop app
+
+- A Tauri 2 window around the web editor (`apps/web` build), no second UI. Window title "Kalkül", 1100×800. Product name `Kalkül`, bundle id `io.kalkuel.app`, binary `kalkuel-desktop`.
+- Content Security Policy: only the app's own resources, plus `https://api.frankfurter.dev` for exchange rates.
+
+---
+
 ## 6. Technical architecture (proposal)
 
 | Layer | Technology | Reason |
