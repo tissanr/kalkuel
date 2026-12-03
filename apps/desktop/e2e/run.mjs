@@ -57,6 +57,30 @@ const tests = {
     });
     assert.equal((await prose.$$('.cm-calc-result')).length, 0, 'prose line has a result');
   },
+  async 'code font is JetBrains Mono, not a fallback'(b) {
+    await b.$('.cm-content').waitForExist();
+    await b.execute(() => localStorage.setItem('kalkuel:doc', '```calc\n1 + 1\n```\n'));
+    await b.refresh();
+    await b.waitUntil(async () => (await b.$$('.cm-md-codeblock')).length > 0, { timeoutMsg: 'no code block line' });
+    await b.execute(() => {
+      window.__font = 'pending';
+      document.fonts.load('12px "JetBrains Mono Variable"', '0').then(
+        () =>
+          (window.__font =
+            document.fonts.check('12px "JetBrains Mono Variable"', '0') &&
+            [...document.fonts].some((f) => f.family.includes('JetBrains') && f.status === 'loaded')),
+        () => (window.__font = false),
+      );
+    });
+    await b.waitUntil(async () => (await b.execute(() => window.__font)) !== 'pending', { timeoutMsg: 'font load did not settle' });
+    const loaded = await b.execute(() => window.__font);
+    assert.equal(loaded, true, 'JetBrains Mono Variable is not loaded in the webview');
+  },
+  async 'starts scrolled to the top'(b) {
+    await b.$('.cm-content').waitForExist();
+    await b.pause(500);
+    assert.equal(await b.execute(() => document.querySelector('.cm-scroller').scrollTop), 0);
+  },
   async 'theme toggle works'(b) {
     const btn = await b.$('#btn-theme');
     const seen = new Set();
