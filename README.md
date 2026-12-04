@@ -37,6 +37,18 @@ npm run build      # production build to apps/web/dist
 - `apps/cli` – the `kalkuel` command (see below)
 - `apps/desktop` – the desktop app: Tauri 2 around the `apps/web` build (see below)
 
+## Own themes
+
+A theme is a small JSON file (max. 64 KB). Put it in the `Themes` folder inside the documents folder (desktop: Appearance → Show Themes Folder; *Save Current as Theme…* writes a file to start from) or import it in the browser (Appearance → Import Theme…). Colours left out keep the default; invalid files are skipped with a notice.
+
+```json
+{
+  "name": "Ocean",
+  "light": { "bg": "#eef6fb", "text": "#17324a", "accent": "#0b6fa4" },
+  "dark": { "bg": "#0d1b28", "text": "#cfe3f3", "accent": "#5ab4e8" }
+}
+```
+
 ## Command line
 
 Install with Homebrew (above), or from the repo: `npm run build -w @kalkuel/cli && npm link -w @kalkuel/cli`.

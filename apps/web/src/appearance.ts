@@ -1,5 +1,7 @@
 // Appearance: mode (auto/light/dark), colour theme and accent. Everything is CSS variables:
 // a theme is a set of token values set on <html>; removing them falls back to style.css.
+import { inTauri, invoke } from './files';
+import { deleteThemeRow, putThemeRow, themeRows } from './store';
 
 export type Mode = 'auto' | 'light' | 'dark';
 export type Tokens = Record<string, string>;
@@ -84,6 +86,99 @@ export const THEMES: Record<string, ColourTheme> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Own themes: JSON files, checked strictly because their text ends up in the page's CSS.
+
+/** The colour tokens of `:root` in style.css (without `--`): the only names a theme file may set. */
+export const TOKEN_NAMES = [
+  'bg', 'bar', 'panel', 'ledger', 'ledger-rule', 'text', 'heading', 'muted', 'faint', 'border', 'border-strong', 'hover',
+  'accent', 'accent-soft', 'result', 'result-bg', 'error', 'error-bg', 'number', 'unit', 'variable', 'keyword', 'code-bg',
+  'active-line', 'selection', 'on-accent',
+];
+export const MAX_THEME_BYTES = 64 * 1024;
+const FORBIDDEN_IN_VALUE = /[;{}\\]|url\(|var\(|\/\*/i;
+
+export type Checked = { theme: ColourTheme } | { error: string };
+
+function checkTokens(where: string, o: unknown): Tokens | string {
+  if (typeof o !== 'object' || o === null || Array.isArray(o)) return `"${where}" must be an object of colours`;
+  const out: Tokens = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (!TOKEN_NAMES.includes(k)) return `unknown token "${k}" in "${where}"`;
+    if (typeof v !== 'string' || v.length > 200 || FORBIDDEN_IN_VALUE.test(v) || !CSS.supports('color', v)) {
+      return `"${k}" in "${where}" is not a valid colour`;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+/** The one check for theme files (desktop and browser): text of a file → theme, or why not. */
+export function checkTheme(text: string): Checked {
+  if (new TextEncoder().encode(text).length > MAX_THEME_BYTES) return { error: 'larger than 64 KB' };
+  let o: unknown;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    return { error: 'not valid JSON' };
+  }
+  if (typeof o !== 'object' || o === null || Array.isArray(o)) return { error: 'must be a JSON object' };
+  const f = o as Record<string, unknown>;
+  for (const k of Object.keys(f)) if (!['name', 'light', 'dark'].includes(k)) return { error: `unknown key "${k}"` };
+  if (typeof f.name !== 'string' || !f.name.trim() || f.name.length > 60) return { error: 'needs a "name" (1–60 characters)' };
+  if (f.light === undefined && f.dark === undefined) return { error: 'needs "light" or "dark" colours' };
+  const theme: ColourTheme = { name: f.name.trim(), light: {}, dark: {} };
+  for (const mode of ['light', 'dark'] as const) {
+    if (f[mode] === undefined) continue;
+    const t = checkTokens(mode, f[mode]);
+    if (typeof t === 'string') return { error: t };
+    theme[mode] = t;
+  }
+  return { theme };
+}
+
+export type OwnTheme = { id: string; file: string; theme: ColourTheme };
+export type Rejected = { file: string; error: string };
+let own: OwnTheme[] = [];
+let rejected: Rejected[] = [];
+
+const isBuiltIn = (id: string) => Object.hasOwn(THEMES, id);
+const themeOf = (id: string): ColourTheme | undefined =>
+  isBuiltIn(id) ? THEMES[id] : own.find((t) => t.id === id)?.theme;
+const themeIds = () => [...Object.keys(THEMES), ...own.map((t) => t.id)];
+
+/** Checks theme files (`file` = file name with `.json`); good ones become own themes, bad ones are listed as rejected. */
+function setOwn(files: { file: string; text: string }[], extraRejected: Rejected[] = []) {
+  own = [];
+  rejected = [...extraRejected];
+  for (const { file, text } of files) {
+    const id = file.replace(/\.json$/i, '');
+    const c = checkTheme(text);
+    if ('error' in c) rejected.push({ file, error: c.error });
+    else if (isBuiltIn(id) || own.some((t) => t.id === id)) rejected.push({ file, error: 'the name is already taken by another theme' });
+    else own.push({ id, file, theme: c.theme });
+  }
+  // the active own theme is gone → default theme
+  if (!themeOf(settings.theme)) update({ theme: DEFAULTS.theme });
+  else {
+    apply(settings);
+    renderButton();
+    if (pop) renderPopover();
+  }
+}
+
+/** Desktop: the files in `<documents folder>/Themes`. Browser: the imported themes in IndexedDB. */
+async function loadOwn() {
+  if (inTauri) {
+    const files = (await invoke('themes_list')) as { file: string; text: string }[];
+    setOwn(files);
+  } else {
+    const rows = await themeRows();
+    setOwn(rows.map((r) => ({ file: r.file, text: r.text })), rejectedThisSession);
+  }
+}
+let rejectedThisSession: Rejected[] = [];
+
 export const PRESETS: { id: string; name: string; colour: string }[] = [
   { id: 'green', name: 'Green', colour: '#1f7a4d' },
   { id: 'blue', name: 'Blue', colour: '#2f6fdb' },
@@ -119,7 +214,8 @@ export function loadSettings(): Settings {
     try {
       const o = JSON.parse(raw) as Partial<Settings>;
       if (o.mode === 'auto' || o.mode === 'light' || o.mode === 'dark') s.mode = o.mode;
-      if (typeof o.theme === 'string' && o.theme in THEMES) s.theme = o.theme;
+      // an own theme's file is read later; an id that is not there then falls back to the default
+      if (typeof o.theme === 'string' && o.theme.length <= 200) s.theme = o.theme;
       if (typeof o.accent === 'string' && CSS.supports('color', o.accent)) s.accent = o.accent;
       if (o.font === 'sans' || o.font === 'serif' || o.font === 'mono') s.font = o.font;
       if (typeof o.size === 'number' && o.size >= 12 && o.size <= 24) s.size = Math.round(o.size);
@@ -169,16 +265,24 @@ const SPACINGS: Record<Settings['spacing'], { name: string; line: string }> = {
 export const MIN_SIZE = 12;
 export const MAX_SIZE = 24;
 
+/** style.css's own value of a token, read once before anything is set on <html>. */
+const defaults: Tokens = {};
+function defaultOf(n: string) {
+  return (defaults[n] ??= getComputedStyle(document.documentElement).getPropertyValue(`--${n}`).trim());
+}
+
 /** Sets the theme's tokens (and the accent) on <html>, and the mode as data-theme / colour-scheme. */
 export function apply(s: Settings) {
   const root = document.documentElement;
+  if (!Object.keys(defaults).length) TOKEN_NAMES.forEach(defaultOf); // before the first override
   if (s.mode === 'auto') delete root.dataset.theme;
   else root.dataset.theme = s.mode;
   for (const name of applied) root.style.removeProperty(`--${name}`);
-  const t = THEMES[s.theme] ?? THEMES.kalkuel;
+  const t = themeOf(s.theme) ?? THEMES.kalkuel;
   const vars: Tokens = {};
   const names = new Set([...Object.keys(t.light), ...Object.keys(t.dark)]);
-  for (const n of names) if (t.light[n] && t.dark[n]) vars[n] = `light-dark(${t.light[n]}, ${t.dark[n]})`;
+  // a token one mode leaves out keeps style.css's value for that mode (a nested light-dark() picks its own half)
+  for (const n of names) vars[n] = `light-dark(${t.light[n] ?? defaultOf(n)}, ${t.dark[n] ?? defaultOf(n)})`;
   if (s.accent) {
     const a = s.accent;
     vars.accent = `light-dark(${a}, color-mix(in oklab, ${a}, white 35%))`;
@@ -204,7 +308,7 @@ export const current = () => settings;
 function renderButton() {
   const btn = document.getElementById('btn-theme')!;
   btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${MODE_ICONS[settings.mode]}</svg><span class="label">${MODE_LABELS[settings.mode]}</span>`;
-  const label = `Appearance: ${MODE_LABELS[settings.mode]}, ${THEMES[settings.theme].name}`;
+  const label = `Appearance: ${MODE_LABELS[settings.mode]}, ${(themeOf(settings.theme) ?? THEMES.kalkuel).name}`;
   btn.setAttribute('aria-label', label);
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.title = label;
@@ -229,27 +333,39 @@ export function zoom(step: number) {
 }
 
 export function nextTheme() {
-  const ids = Object.keys(THEMES);
+  const ids = themeIds();
   update({ theme: ids[(ids.indexOf(settings.theme) + 1) % ids.length] });
 }
 
-function swatch(tokens: Tokens, fallback: string) {
-  return tokens.bg ?? fallback;
-}
 
 function renderPopover() {
   if (!pop) return;
   const mk = (label: string, on: boolean, attrs: string) =>
     `<button type="button" aria-pressed="${on}" ${attrs}>${label}</button>`;
   const modes = (Object.keys(MODE_LABELS) as Mode[]).map((m) => mk(MODE_LABELS[m], settings.mode === m, `data-mode="${m}"`)).join('');
-  const themes = Object.entries(THEMES)
-    .map(([id, t]) => {
-      const l = t.light, d = t.dark;
-      const prev = (k: Tokens, bg: string, fg: string) =>
-        `<span class="ap-prev" style="background:${k.bg ?? bg};color:${k.result ?? fg}">Aa<i style="background:${k.accent ?? fg}"></i></span>`;
-      return `<button type="button" class="ap-theme" aria-pressed="${settings.theme === id}" data-theme-id="${id}">${prev(l, '#f7f5f0', '#1b7046')}${prev(d, '#161618', '#6fd39c')}<span>${t.name}</span></button>`;
-    })
+  const themeButton = (id: string, t: ColourTheme) => {
+    const prev = (k: Tokens, bg: string, fg: string) =>
+      `<span class="ap-prev" style="background:${esc(k.bg ?? bg)};color:${esc(k.result ?? fg)}">Aa<i style="background:${esc(k.accent ?? fg)}"></i></span>`;
+    return `<button type="button" class="ap-theme" aria-pressed="${settings.theme === id}" data-theme-id="${esc(id)}">${prev(t.light, '#f7f5f0', '#1b7046')}${prev(t.dark, '#161618', '#6fd39c')}<span>${esc(t.name)}</span></button>`;
+  };
+  const builtIn = Object.entries(THEMES).map(([id, t]) => themeButton(id, t)).join('');
+  const ownList = own
+    .map((o) =>
+      inTauri
+        ? themeButton(o.id, o.theme)
+        : `<div class="ap-own">${themeButton(o.id, o.theme)}<button type="button" class="ap-del" data-remove="${esc(o.id)}" aria-label="Remove ${esc(o.theme.name)}" title="Remove">×</button></div>`,
+    )
     .join('');
+  const bad = rejected
+    .map((r) => `<div class="ap-bad"><b>${esc(r.file)}</b> was skipped: ${esc(r.error)}</div>`)
+    .join('');
+  const ownActions = inTauri
+    ? `${mk('Show Themes Folder', false, 'data-reveal=""')}${mk('Save Current as Theme…', false, 'data-save-open=""')}`
+    : `${mk('Import Theme…', false, 'data-import=""')}<input type="file" id="ap-import" accept=".json,application/json" hidden />`;
+  const saveRow = saving
+    ? `<div class="ap-row ap-save"><input type="text" id="ap-save-name" value="My theme" maxlength="60" aria-label="Theme name" />${mk('Save', false, 'data-save-do=""')}</div>`
+    : '';
+  const themes = `${builtIn}${ownList}`;
   const swatches = PRESETS.map(
     (p) =>
       `<button type="button" class="ap-swatch" aria-pressed="${settings.accent?.toLowerCase() === p.colour}" data-accent="${p.colour}" title="${p.name}" aria-label="${p.name}" style="background:${p.colour}"></button>`,
@@ -265,6 +381,7 @@ function renderPopover() {
     <div class="ap-title">Appearance</div>
     <div class="ap-label">Mode</div><div class="ap-row ap-modes">${modes}</div>
     <div class="ap-label">Theme</div><div class="ap-themes">${themes}</div>
+    <div class="ap-row ap-ownactions">${ownActions}</div>${saveRow}${info ? `<div class="ap-info" role="status">${esc(info)}</div>` : ''}${bad}
     <div class="ap-label">Accent</div>
     <div class="ap-row ap-accents">${swatches}<input type="color" id="ap-picker" value="${picked}" aria-label="Pick an accent colour" />
     ${mk('Theme default', settings.accent === null, 'data-accent=""')}</div>
@@ -272,10 +389,67 @@ function renderPopover() {
     <div class="ap-label">Size</div>
     <div class="ap-row ap-size"><button type="button" data-zoom="-1" aria-label="Smaller">−</button><output>${settings.size} px</output><button type="button" data-zoom="1" aria-label="Bigger">+</button></div>
     <div class="ap-label">Line spacing</div><div class="ap-row ap-spacings">${spacings}</div>`;
-  void swatch;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let saving = false;
+let info = '';
+
+function fail(e: unknown) {
+  info = e instanceof Error ? e.message : String(e);
+  if (pop) renderPopover();
+}
+
+/** Browser: a theme file picked by the user. A bad one is only listed as skipped; nothing changes. */
+async function importFile(f: File) {
+  const text = f.size > MAX_THEME_BYTES ? '' : await f.text();
+  const c = f.size > MAX_THEME_BYTES ? { error: 'larger than 64 KB' } : checkTheme(text);
+  const id = f.name.replace(/\.json$/i, '');
+  if ('error' in c) rejectedThisSession = [...rejectedThisSession.filter((r) => r.file !== f.name), { file: f.name, error: c.error }];
+  else if (isBuiltIn(id)) rejectedThisSession = [...rejectedThisSession, { file: f.name, error: 'the name is already taken by a built-in theme' }];
+  else {
+    rejectedThisSession = rejectedThisSession.filter((r) => r.file !== f.name);
+    await putThemeRow({ id, file: f.name, text });
+  }
+  await loadOwn();
+  if (!('error' in c) && !isBuiltIn(id)) update({ theme: id });
+}
+
+async function removeOwn(id: string) {
+  await deleteThemeRow(id);
+  await loadOwn();
+}
+
+/** The colours as they are now (theme + accent), resolved for both modes. */
+function currentColours(): { light: Tokens; dark: Tokens } {
+  const probe = document.createElement('div');
+  probe.style.display = 'none';
+  document.body.append(probe);
+  const out = { light: {} as Tokens, dark: {} as Tokens };
+  for (const mode of ['light', 'dark'] as const) {
+    probe.style.colorScheme = mode;
+    for (const n of TOKEN_NAMES) {
+      probe.style.color = `var(--${n})`;
+      const v = getComputedStyle(probe).color;
+      if (v && CSS.supports('color', v)) out[mode][n] = v;
+    }
+  }
+  probe.remove();
+  return out;
+}
+
+/** Desktop: writes the current colours as `<name>.json` into the Themes folder. */
+async function saveCurrent(name: string) {
+  const text = JSON.stringify({ name: name.trim() || 'My theme', ...currentColours() }, null, 2);
+  const file = (await invoke('themes_save', { name: name.trim() || 'My theme', text })) as string;
+  saving = false;
+  info = `Saved as ${file}`;
+  await loadOwn();
 }
 
 function closePopover() {
+  saving = false;
+  info = '';
   pop?.remove();
   pop = null;
   document.removeEventListener('mousedown', outside, true);
@@ -309,12 +483,27 @@ export function togglePopover(open = !pop) {
   pop.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
-    if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
+    const d = b.dataset;
+    if (d.import !== undefined) pop?.querySelector<HTMLInputElement>('#ap-import')?.click();
+    else if (d.remove) void removeOwn(d.remove).catch(fail);
+    else if (d.reveal !== undefined) void invoke('themes_reveal').catch(fail);
+    else if (d.saveOpen !== undefined) {
+      saving = true;
+      renderPopover();
+      pop?.querySelector<HTMLInputElement>('#ap-save-name')?.select();
+    } else if (d.saveDo !== undefined) {
+      const name = pop?.querySelector<HTMLInputElement>('#ap-save-name')?.value ?? '';
+      void saveCurrent(name).catch(fail);
+    } else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
     else if (b.dataset.themeId) update({ theme: b.dataset.themeId });
     else if (b.dataset.font) update({ font: b.dataset.font as Settings['font'] });
     else if (b.dataset.spacing) update({ spacing: b.dataset.spacing as Settings['spacing'] });
     else if (b.dataset.zoom) zoom(Number(b.dataset.zoom));
     else if (b.dataset.accent !== undefined) update({ accent: b.dataset.accent || null });
+  });
+  pop.addEventListener('change', (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.id === 'ap-import' && el.files?.[0]) void importFile(el.files[0]).catch(fail);
   });
   pop.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
@@ -332,5 +521,8 @@ export function togglePopover(open = !pop) {
 export function initAppearance() {
   apply(settings);
   renderButton();
+  void loadOwn().catch(fail);
+  // a theme file edited in another app shows up when the window comes back
+  if (inTauri) window.addEventListener('focus', () => void loadOwn().catch(fail));
   document.getElementById('btn-theme')!.addEventListener('click', () => togglePopover());
 }

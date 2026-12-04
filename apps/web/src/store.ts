@@ -136,10 +136,12 @@ type Row = Doc & { text: string; pinned: boolean; handle?: FileHandle };
 let opening: Promise<IDBDatabase> | undefined;
 function db() {
   opening ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open('kalkuel', 1);
+    const r = indexedDB.open('kalkuel', 2);
     r.onupgradeneeded = () => {
-      r.result.createObjectStore('docs', { keyPath: 'id' });
-      r.result.createObjectStore('state');
+      const names = r.result.objectStoreNames;
+      if (!names.contains('docs')) r.result.createObjectStore('docs', { keyPath: 'id' });
+      if (!names.contains('state')) r.result.createObjectStore('state');
+      if (!names.contains('themes')) r.result.createObjectStore('themes', { keyPath: 'id' });
     };
     r.onsuccess = () => {
       r.result.onversionchange = () => r.result.close(); // let tests delete the database
@@ -150,7 +152,7 @@ function db() {
   return opening;
 }
 
-async function run<T>(name: 'docs' | 'state', mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function run<T>(name: 'docs' | 'state' | 'themes', mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const tx = (await db()).transaction(name, mode);
   const r = fn(tx.objectStore(name));
   return new Promise((resolve, reject) => {
@@ -158,6 +160,12 @@ async function run<T>(name: 'docs' | 'state', mode: IDBTransactionMode, fn: (s: 
     tx.onerror = tx.onabort = () => reject(tx.error ?? r.error);
   });
 }
+
+/** Imported own themes (browser): the file's text, checked again when it is loaded. */
+export type ThemeRow = { id: string; file: string; text: string };
+export const themeRows = () => run('themes', 'readonly', (s) => s.getAll() as IDBRequest<ThemeRow[]>);
+export const putThemeRow = (r: ThemeRow) => run('themes', 'readwrite', (s) => s.put(r));
+export const deleteThemeRow = (id: string) => run('themes', 'readwrite', (s) => s.delete(id));
 
 const rows = () => run('docs', 'readonly', (s) => s.getAll() as IDBRequest<Row[]>);
 const row = async (id: string) => {

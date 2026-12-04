@@ -2,7 +2,7 @@
 
 mod docs;
 
-use docs::{Doc, Docs, Written};
+use docs::{Doc, Docs, ThemeFile, Written};
 use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -68,6 +68,36 @@ async fn pick_folder(app: AppHandle, docs: State<'_, Docs>) -> Result<Option<Str
         .and_then(|p| p.into_path().ok());
     let Some(p) = picked else { return Ok(None) };
     Ok(Some(docs.set_folder(&p)?.to_string_lossy().into_owned()))
+}
+
+/// The own theme files (`<documents folder>/Themes/*.json`).
+#[tauri::command]
+fn themes_list(docs: State<Docs>) -> Result<Vec<ThemeFile>, String> {
+    docs.themes_list()
+}
+
+/// Writes a theme file into the Themes folder; returns its file name.
+#[tauri::command]
+fn themes_save(docs: State<Docs>, name: String, text: String) -> Result<String, String> {
+    docs.themes_save(&name, &text)
+}
+
+/// Opens the Themes folder (created if needed) in the file manager.
+#[tauri::command]
+fn themes_reveal(docs: State<Docs>) -> Result<(), String> {
+    let dir = docs.themes_reveal()?;
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 /// The page tells the names of the recent documents: File → Open Recent shows them.
@@ -301,6 +331,9 @@ pub fn run() {
             pick_open,
             pick_save,
             set_title,
+            themes_list,
+            themes_save,
+            themes_reveal,
             exit_app
         ])
         .menu(|app| build_menu(app, &[]))
