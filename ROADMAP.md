@@ -1,6 +1,8 @@
 # Roadmap: `kalkuel` on the command line and as a desktop app
 
-Kalkül only runs in the browser today. Saving works fully only in Chrome, and there is no way to calculate from a terminal.
+**Status: done** (all steps merged into `dev`, released from v2026.12.04, installable with Homebrew – see README). Next candidate: several documents like Numi (issue #48, still needs design decisions before it becomes a roadmap step).
+
+When this roadmap started, Kalkül only ran in the browser: saving worked fully only in Chrome, and there was no way to calculate from a terminal.
 
 Goal:
 
@@ -20,21 +22,25 @@ The engine does not change. The CLI and the app are thin shells around `packages
 
 ## Overview
 
-| Step | What | Model | Tested by |
-|---|---|---|---|
-| A0 | Roadmap, CLI acceptance tests, CI toolchain (#25) | — | ✅ done |
-| C1 | CLI: expressions, files, stdin, `--json` | Sonnet | `apps/cli/test` (`C1`) |
-| C2 | CLI: live exchange rates with a daily cache | Haiku | `apps/cli/test` (`C2`) |
-| C3 | CLI: interactive REPL | Sonnet | `apps/cli/test` (`C3`) |
-| T1 | Desktop shell: Tauri wraps the web editor | **Opus** | `desktop:check` in `npm run ci` |
-| T2 | Desktop e2e: tauri-driver + WebdriverIO | Sonnet | `test:desktop` in `npm run ci` |
-| T3 | Open a file at launch, save it back | Sonnet | desktop e2e |
-| T4 | Native dialogs, "Open with", one window, `kalkuel open` | Sonnet | desktop e2e + `apps/cli/test` (`T4`) |
-| T5 | Native menu, window title | Haiku | desktop e2e |
+| Step | What | Model | Tested by | Status |
+|---|---|---|---|---|
+| A0 | Roadmap, CLI acceptance tests, CI toolchain | — | — | ✅ #25 |
+| C1 | CLI: expressions, files, stdin, `--json` | Sonnet | `apps/cli/test` (`C1`) | ✅ |
+| C2 | CLI: live exchange rates with a daily cache | Haiku | `apps/cli/test` (`C2`) | ✅ |
+| C3 | CLI: interactive REPL | Sonnet | `apps/cli/test` (`C3`) | ✅ #40 |
+| T1 | Desktop shell: Tauri wraps the web editor | **Opus** | `desktop:check` in `npm run ci` | ✅ #43 |
+| T2 | Desktop e2e: tauri-driver + WebdriverIO | Sonnet | `test:desktop` in `npm run ci` | ✅ #45 (fixed by hand: #47) |
+| T3 | Open a file at launch, save it back | Sonnet | desktop e2e | ✅ #46 |
+| T4 | Native dialogs, "Open with", one window, `kalkuel open`; ask before unsaved text is replaced | Sonnet | desktop e2e + `apps/cli/test` (`T4`) + web e2e | ✅ #49 |
+| T5 | Native menu, window title; macOS traffic lights in the toolbar | Haiku → Sonnet | desktop e2e | ✅ #50 (position fixed by hand: #52) |
+| T6 | Desktop: code font and start position (found in the visual check of T1) | Sonnet | desktop e2e | ✅ #51 |
+| R1 | Release builds with the release version, Homebrew tap | — (by hand) | `test:scripts`, local `brew install` | ✅ #54 |
 
 **Model choice:** Haiku for small changes with a clear template, Sonnet for normal feature work, Opus for T1: a new toolchain (Rust, Tauri, Linux CI) where several things have to fit at once.
 
 **Every step can run in the pipeline.** Steps with T are labelled `desktop`: the pipeline then installs Rust, the Tauri system libraries, `tauri-driver` and a virtual display (`.github/actions/desktop-toolchain`). A step is done when its tagged tests pass with the tag deleted, its "done when" holds and `npm run ci` is green. Workflow files can't be changed by the pipeline; everything it needs is already in place.
+
+**Workflow changes reach the pipeline only after a release.** GitHub runs scheduled and manually started workflows from the default branch (`main`). A change to `roadmap.yml` that is merged into `dev` has no effect on the pipeline until the next release PR is merged into `main`. (The composite actions in `.github/actions` are loaded from the checked-out `dev`, so they take effect right away.)
 
 ## Design (as simple as possible)
 
@@ -42,7 +48,7 @@ The engine does not change. The CLI and the app are thin shells around `packages
 - **Results in the terminal** follow their source with ` → `: `rent + utilities → €1,530.00`, inline results right after the code span, errors as `→ ⚠ message`. Everything else is printed unchanged, so the output is still Markdown.
 - **Exchange rates** like the web app: frankfurter.dev, cached once per day, approximate built-in rates as the last resort. Asked only when the input contains a currency.
 - **`apps/desktop`**: Tauri 2. The frontend is the existing `apps/web` build; no second UI. The web app gets one small module `apps/web/src/files.ts` that uses Tauri's dialog/fs plugins when it runs inside Tauri, and the browser APIs otherwise. The browser version keeps working and keeps its Playwright tests.
-- **Desktop tests** run the real app on Linux (WebKitGTK) through `tauri-driver` and WebdriverIO. The macOS build itself is only checked by the release job.
+- **Desktop tests** run the real app on Linux (WebKitGTK) through `tauri-driver` and WebdriverIO. The macOS build itself is only checked by the release job – and by a person looking at it (the traffic-light position in #52 was only visible on a Mac).
 
 ## Contracts
 
@@ -55,6 +61,7 @@ The engine does not change. The CLI and the app are thin shells around `packages
 | `KALKUEL_RATES_URL` | rates URL, default `https://api.frankfurter.dev/v1/latest?base=EUR` |
 | `KALKUEL_APP` | program `kalkuel open` starts; default: `open -a Kalkül` on macOS, `kalkuel-desktop` from `PATH` elsewhere |
 | `npm run desktop:build` | Tauri release bundle; passes extra arguments on (`-- --target universal-apple-darwin`). Used by `release.yml`. |
+| Release assets | `Kalkuel-<version>-universal.dmg`, `kalkuel-<version>.tar.gz` (`<version>` = tag without `v`); the Homebrew formula and cask point at them (`.github/scripts/homebrew.mjs`) |
 | `apps/desktop/src-tauri` | the Rust side; `Cargo.lock` is committed |
 
 ## Steps
@@ -128,4 +135,4 @@ The CLI acceptance tests were written before the CLI and carry the tag of the st
 
 ## Not part of this roadmap
 
-Code signing and notarization, Windows/Linux packages, auto-update, a sidebar with a folder of files, export to HTML/PDF.
+Code signing with an Apple Developer ID and notarization (the app is only ad-hoc signed), Windows/Linux packages, auto-update, a sidebar with a folder of files, export to HTML/PDF.

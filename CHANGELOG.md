@@ -4,6 +4,10 @@ What was built when and where, and which release shipped it. Newest first.
 Format: `- date built · area · what (#PR)`. Not yet released: the files in `changelog.d/`.
 How to add an entry: AGENTS.md.
 
+## v2026.12.04.2 · 2026-12-04
+
+- 2026-12-04 · ci · Releases attach the macOS app and the CLI and update the Homebrew tap (`brew install --cask tissanr/tap/kalkuel`, `brew install tissanr/tap/kalkuel`); app and CLI carry the release version (#54)
+
 ## v2026.12.04 · 2026-12-04
 
 - 2026-12-04 · desktop · macOS: traffic lights centred in the toolbar, with room before the logo (#52)
