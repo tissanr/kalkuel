@@ -7,6 +7,7 @@ Behaviour: [SPEC.md](SPEC.md). How the app and CLI were built, step by step: [RO
 ## Install (macOS, Homebrew)
 
 ```bash
+brew trust --tap tissanr/tap              # once: Homebrew 7 loads third-party taps only when trusted
 brew install --cask tissanr/tap/kalkuel   # the app (Kalkül.app)
 brew install tissanr/tap/kalkuel          # the `kalkuel` command (needs Node, Homebrew installs it)
 ```
