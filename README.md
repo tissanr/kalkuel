@@ -7,11 +7,11 @@ Behaviour: [SPEC.md](SPEC.md). How the app and CLI were built, step by step: [RO
 ## Install (macOS, Homebrew)
 
 ```bash
-brew install --cask tissanr/kalkuel/kalkuel   # the app (Kalkül.app)
-brew install tissanr/kalkuel/kalkuel          # the `kalkuel` command (needs Node, Homebrew installs it)
+brew install --cask tissanr/tap/kalkuel   # the app (Kalkül.app)
+brew install tissanr/tap/kalkuel          # the `kalkuel` command (needs Node, Homebrew installs it)
 ```
 
-The app is not signed with an Apple Developer ID yet, so macOS refuses the first start. Allow it once in System Settings → Privacy & Security → "Open Anyway". Every release updates the tap ([tissanr/homebrew-kalkuel](https://github.com/tissanr/homebrew-kalkuel)); `brew upgrade` gets it.
+The app is not signed with an Apple Developer ID yet, so macOS refuses the first start. Allow it once in System Settings → Privacy & Security → "Open Anyway". Every release updates the formula and cask in the tap [tissanr/homebrew-tap](https://github.com/tissanr/homebrew-tap) (`brew tap tissanr/tap`); `brew upgrade` gets them.
 
 ## Development
 
