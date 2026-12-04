@@ -100,12 +100,13 @@ const tests = {
     assert.equal(await b.execute(() => document.querySelector('.cm-scroller').scrollTop), 0);
   },
   async 'theme toggle works'(b) {
-    const btn = await b.$('#btn-theme');
     const seen = new Set();
-    for (let i = 0; i < 3; i++) {
-      await btn.click();
+    for (const mode of ['light', 'dark']) {
+      await (await b.$('#btn-theme')).click();
+      await (await b.$(`[data-mode="${mode}"]`)).click();
       await b.pause(200);
       seen.add(await b.$('html').getAttribute('data-theme'));
+      await (await b.$('#btn-theme')).click(); // close the popover
     }
     assert.ok(seen.has('dark') && seen.has('light'), `themes seen: ${[...seen]}`);
   },

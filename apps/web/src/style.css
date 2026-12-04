@@ -44,6 +44,7 @@
   --code-bg: light-dark(rgb(232 228 218 / 0.55), rgb(255 255 255 / 0.035));
   --active-line: light-dark(rgb(120 105 70 / 0.06), rgb(255 255 255 / 0.03));
   --selection: light-dark(#d5e3fb, #2c3d5c);
+  --on-accent: light-dark(#fff, #10251a);
   --shadow: light-dark(0 1px 2px rgb(60 50 30 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4));
   --shadow-pop: light-dark(0 8px 28px rgb(60 50 30 / 0.14), 0 8px 28px rgb(0 0 0 / 0.5));
   --mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
@@ -130,7 +131,7 @@ button {
   right: 6px;
   height: 2.5px;
   border-radius: 2px;
-  background: light-dark(#fff, #10251a);
+  background: var(--on-accent);
 }
 .logo::before {
   top: 8.5px;
@@ -465,6 +466,112 @@ svg {
   padding: 6px 10px;
   color: var(--muted);
 }
+/* Appearance popover */
+.popover {
+  position: fixed;
+  z-index: 20;
+  width: 300px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+.popover button {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.popover button:hover {
+  background: var(--hover);
+}
+.popover button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ap-title {
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: var(--heading);
+}
+.ap-label {
+  margin: 10px 0 5px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ap-modes button {
+  flex: 1;
+  padding: 4px 0;
+}
+.ap-themes {
+  display: grid;
+  gap: 4px;
+}
+.ap-theme {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  text-align: left;
+}
+.ap-theme > span:last-child {
+  margin-left: 6px;
+}
+.ap-prev {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ap-prev i {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.ap-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50% !important;
+}
+.ap-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.ap-accents input[type='color'] {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.ap-accents > button:last-child {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-size: 12px;
+}
 #notice {
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
@@ -736,7 +843,7 @@ svg {
 }
 .cm-tooltip-autocomplete ul li[aria-selected] {
   background: var(--accent) !important;
-  color: light-dark(#fff, #0d1f15) !important;
+  color: var(--on-accent) !important;
 }
 .cm-completionDetail {
   opacity: 0.7;
