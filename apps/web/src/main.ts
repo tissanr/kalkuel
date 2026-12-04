@@ -1,6 +1,5 @@
 import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/inter/opsz-italic.css';
-import '@fontsource-variable/jetbrains-mono';
 import './style.css';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, drawSelection, dropCursor, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
@@ -12,6 +11,8 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
+import { attachPath, forgetFile, hasFile, inTauri, invoke, isAbort, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
+import { askUnsaved } from './unsaved';
 import sample from './sample.md?raw';
 
 const DOC_KEY = 'kalkuel:doc';
@@ -19,6 +20,7 @@ const NAME_KEY = 'kalkuel:name';
 const PREVIEW_KEY = 'kalkuel:preview';
 const RESULTS_KEY = 'kalkuel:results';
 const THEME_KEY = 'kalkuel:theme';
+const DIRTY_KEY = 'kalkuel:dirty';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -42,21 +44,31 @@ const store = {
 // ---------------------------------------------------------------------------
 // File state
 
-// File System Access API types are not in lib.dom for all browsers.
-type FileHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(d: string): Promise<void>; close(): Promise<void> }> };
-let fileHandle: FileHandle | null = null;
 let fileName = store.get(NAME_KEY) ?? 'Untitled.md';
-let dirty = false;
+let dirty = store.get(DIRTY_KEY) === '1'; // kept across restarts: text never saved to a file stays "unsaved"
 
 function setFileName(name: string) {
   fileName = name;
   store.set(NAME_KEY, name);
   $('filename').textContent = name;
-  document.title = `${name} – Kalkül`;
+  updateTitle();
+}
+/** `name.md – Kalkül`, with `•` in front while there are unsaved changes (also the native window title). */
+function updateTitle() {
+  const title = `${dirty ? '• ' : ''}${fileName} – Kalkül`;
+  document.title = title;
+  if (inTauri) void invoke('set_title', { title });
 }
 function setDirty(d: boolean) {
   dirty = d;
+  store.set(DIRTY_KEY, d ? '1' : '0');
   $('dirty').hidden = !d;
+  updateTitle();
+}
+/** Unsaved changes worth asking about: an empty document or the unchanged example is not. */
+function hasUnsaved() {
+  const text = view.state.doc.toString();
+  return dirty && text !== '' && text !== sample;
 }
 
 // ---------------------------------------------------------------------------
@@ -106,60 +118,40 @@ function setDoc(text: string, name: string) {
 // ---------------------------------------------------------------------------
 // Commands
 
-const w = window as unknown as {
-  showOpenFilePicker?: (o: unknown) => Promise<FileHandle[]>;
-  showSaveFilePicker?: (o: unknown) => Promise<FileHandle>;
-};
-const pickerTypes = [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.txt'] } }];
-const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+/** Before the text is replaced or the window closes: true if that may go ahead. */
+async function mayReplace() {
+  if (!hasUnsaved()) return true;
+  const choice = await askUnsaved(fileName);
+  if (choice === 'save') return saveDoc();
+  return choice === 'discard';
+}
 
-function newDoc() {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
-  fileHandle = null;
+async function newDoc() {
+  if (!(await mayReplace())) return;
+  forgetFile();
   setDoc('', 'Untitled.md');
 }
 
 async function openDoc() {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
+  if (!(await mayReplace())) return;
   try {
-    if (w.showOpenFilePicker) {
-      [fileHandle] = await w.showOpenFilePicker({ types: pickerTypes });
-      const f = await fileHandle.getFile();
-      setDoc(await f.text(), f.name);
-    } else {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.md,.markdown,.txt,text/markdown,text/plain';
-      input.onchange = async () => {
-        const f = input.files?.[0];
-        if (f) setDoc(await f.text(), f.name);
-      };
-      input.click();
-    }
+    const f = await openFile();
+    if (f) setDoc(f.text, f.name);
   } catch (e) {
     if (!isAbort(e)) alert(`Could not open file: ${e}`);
   }
 }
 
+/** Returns true if the text was written. */
 async function saveDoc(saveAs = false) {
   const text = view.state.doc.toString();
   try {
-    if (w.showSaveFilePicker) {
-      if (!fileHandle || saveAs) fileHandle = await w.showSaveFilePicker({ suggestedName: fileName, types: pickerTypes });
-      const writable = await fileHandle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      setFileName(fileHandle.name);
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
+    setFileName(await (saveAs ? saveFileAs : saveFile)(text, fileName));
     setDirty(false);
+    return true;
   } catch (e) {
     if (!isAbort(e)) alert(`Could not save file: ${e}`);
+    return false;
   }
 }
 
@@ -197,29 +189,34 @@ function applyTheme() {
   btn.title = `Theme: ${t.label} – click for ${themes[t.next].label}`;
 }
 
-$('btn-theme').addEventListener('click', () => {
+function cycleTheme() {
   theme = themes[theme].next;
   store.set(THEME_KEY, theme);
   applyTheme();
-});
+}
+function setPreview(on: boolean) {
+  previewOn = on;
+  store.set(PREVIEW_KEY, on ? 'on' : 'off');
+  $<HTMLInputElement>('tg-preview').checked = on;
+  view.dispatch({ effects: previewCompartment.reconfigure(livePreview(on)) });
+}
+function setResults(on: boolean) {
+  resultsOn = on;
+  store.set(RESULTS_KEY, on ? 'on' : 'off');
+  applyResults();
+}
 
-$('btn-new').addEventListener('click', newDoc);
+$('btn-theme').addEventListener('click', cycleTheme);
+
+$('btn-new').addEventListener('click', () => void newDoc());
 $('btn-open').addEventListener('click', () => void openDoc());
 $('btn-save').addEventListener('click', () => void saveDoc());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
-$<HTMLInputElement>('tg-preview').addEventListener('change', (e) => {
-  previewOn = (e.target as HTMLInputElement).checked;
-  store.set(PREVIEW_KEY, previewOn ? 'on' : 'off');
-  view.dispatch({ effects: previewCompartment.reconfigure(livePreview(previewOn)) });
-});
-$<HTMLInputElement>('tg-results').addEventListener('change', (e) => {
-  resultsOn = (e.target as HTMLInputElement).checked;
-  store.set(RESULTS_KEY, resultsOn ? 'on' : 'off');
-  applyResults();
-});
-$('btn-sample').addEventListener('click', () => {
-  if (dirty && !confirm('Discard unsaved changes?')) return;
-  fileHandle = null;
+$<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
+$<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
+$('btn-sample').addEventListener('click', async () => {
+  if (!(await mayReplace())) return;
+  forgetFile();
   setDoc(sample, 'Example.md');
 });
 
@@ -235,13 +232,41 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('beforeunload', (e) => {
-  if (dirty && fileHandle) e.preventDefault();
+  if (dirty && hasFile()) e.preventDefault();
 });
 
 setFileName(fileName);
+$('dirty').hidden = !dirty;
 applyResults();
 applyTheme();
+// Desktop on macOS: the traffic lights sit inside the toolbar (see style.css)
+if (inTauri && /Mac/.test(navigator.platform)) {
+  document.documentElement.classList.add('desktop-mac');
+  document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
+}
 view.focus();
+// Start at the top (the desktop webview may restore a scroll position or scroll on focus)
+const toTop = () => (view.scrollDOM.scrollTop = 0);
+toTop();
+requestAnimationFrame(toTop);
+window.addEventListener('load', toTop, { once: true });
+onMenuCommand((id) => {
+  if (id === 'new') void newDoc();
+  else if (id === 'open') void openDoc();
+  else if (id === 'save') void saveDoc();
+  else if (id === 'save_as') void saveDoc(true);
+  else if (id === 'preview') setPreview(!previewOn);
+  else if (id === 'results') setResults(!resultsOn);
+  else if (id === 'theme') cycleTheme();
+});
+onOpenRequest(async (f) => {
+  if (!(await mayReplace())) return;
+  if (f.path) attachPath(f.path);
+  setDoc(f.text, f.name);
+});
+onCloseRequest(async () => {
+  if (await mayReplace()) void invoke('exit_app');
+});
 
 // Exchange rates
 loadRates().then((s) => {

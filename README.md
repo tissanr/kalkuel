@@ -17,6 +17,7 @@ npm run build      # production build to apps/web/dist
 - `apps/web` – editor (Vite + CodeMirror 6) with live preview, result column, autocompletion, light/dark theme
 
 - `apps/cli` – the `kalkuel` command (see below)
+- `apps/desktop` – the desktop app: Tauri 2 around the `apps/web` build (see below)
 
 ## Command line
 
@@ -28,6 +29,17 @@ cat notes.md | kalkuel --json      # results as JSON
 ```
 
 Options: `--json`, `--locale en|de`, `--offline` (no effect yet), `--help`, `--version`. Exit codes: 0 ok, 1 calculation error (expression), 2 usage error or missing file. See SPEC.md, "Command line".
+
+## Desktop app
+
+Needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux: WebKitGTK 4.1).
+
+```bash
+npm run desktop:dev                   # app window with the Vite dev server (hot reload)
+npm run desktop:build                 # release bundle in apps/desktop/src-tauri/target/release/bundle
+npm run desktop:build -- --no-bundle  # only the binary (kalkuel-desktop); extra arguments go to `tauri build`
+npm run desktop:check                 # cargo fmt --check, clippy, cargo test (part of npm run ci)
+```
 
 ## What gets calculated
 
