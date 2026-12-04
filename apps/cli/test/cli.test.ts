@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { file, kalkuel, ratesServer, tmp } from './helpers';
 
 /**
- * Acceptance tests for the `kalkuel` command (ROADMAP.md).
+ * Acceptance tests for the `kalkuel` command (docs/roadmaps/2026-12-app-cli.md).
  *
  * Each test runs the built CLI as a real process. A test tagged with a roadmap step
  * (`step('C1')`) is expected to fail until that step is done; the step deletes the tag.
