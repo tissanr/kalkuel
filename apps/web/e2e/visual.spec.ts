@@ -138,6 +138,34 @@ for (const [name, o] of Object.entries(TYPES)) {
   });
 }
 
+// Own themes
+const OWN = {
+  name: 'Ocean',
+  light: { bg: '#eef6fb', panel: '#f9fcfe', text: '#17324a', accent: '#0b6fa4', 'accent-soft': '#d3e8f4', result: '#0a5d8a', 'result-bg': '#dcecf7' },
+  dark: { bg: '#0d1b28', panel: '#122536', text: '#cfe3f3', accent: '#5ab4e8', 'accent-soft': '#173a52', result: '#7cc6f0', 'result-bg': '#143348' },
+};
+const importOwn = async (page: Page, name: string, content: unknown) => {
+  if (!(await page.locator('#appearance').count())) await page.locator('#btn-theme').click();
+  await page.locator('#ap-import').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(content)) });
+};
+
+test('theme custom', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light' }));
+  await importOwn(page, 'ocean.json', OWN);
+  await expect(page.locator('[data-theme-id="ocean"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#appearance')).toHaveCount(0);
+  await shot(page, 'theme-custom');
+});
+
+test('appearance popover custom', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light' }));
+  await importOwn(page, 'ocean.json', OWN);
+  await importOwn(page, 'broken.json', { name: 'Broken', light: { bg: 'url(x)' } });
+  await expect(page.locator('.ap-bad')).toBeVisible();
+  await shot(page, 'appearance-popover-custom');
+});
+
 test('appearance popover', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light', theme: 'nord' }));
   await page.locator('#btn-theme').click();

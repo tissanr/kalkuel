@@ -40,6 +40,15 @@ pub struct Written {
     pub conflict: bool,
 }
 
+/// A theme file as the page gets it: its name and its text (the page checks the content).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ThemeFile {
+    pub file: String,
+    pub text: String,
+}
+
+const MAX_THEME_BYTES: u64 = 64 * 1024;
+
 pub struct Docs {
     /// The documents folder (canonical).
     folder: Mutex<PathBuf>,
@@ -465,6 +474,76 @@ impl Docs {
         self.save_workspace()
     }
 
+    /// `<documents folder>/Themes`.
+    pub fn themes_dir(&self) -> PathBuf {
+        self.folder().join("Themes")
+    }
+
+    /// The `*.json` files directly in the Themes folder (not in subfolders), with their text.
+    /// Files over 64 KB or not readable as text are skipped. No folder → empty list.
+    pub fn themes_list(&self) -> Result<Vec<ThemeFile>, String> {
+        let dir = self.themes_dir();
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Ok(vec![]);
+        };
+        let mut out: Vec<ThemeFile> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "json")
+                    && !p
+                        .file_name()
+                        .is_some_and(|f| f.to_string_lossy().starts_with('.'))
+                    && fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_THEME_BYTES)
+            })
+            .filter_map(|p| {
+                let file = p.file_name()?.to_string_lossy().into_owned();
+                Some(ThemeFile {
+                    file,
+                    text: fs::read_to_string(&p).ok()?,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.file.cmp(&b.file));
+        Ok(out)
+    }
+
+    /// Writes `text` as `<name>.json` into the Themes folder (a number is added if taken).
+    /// Returns the file name. The name must be a plain name, not a path.
+    pub fn themes_save(&self, name: &str, text: &str) -> Result<String, String> {
+        let name = name.trim().trim_end_matches(".json");
+        if name.is_empty()
+            || name.starts_with('.')
+            || name
+                .chars()
+                .any(|c| FORBIDDEN.contains(&c) || c.is_control())
+        {
+            return Err(err(Path::new(name), "not a plain theme name"));
+        }
+        if text.len() as u64 > MAX_THEME_BYTES {
+            return Err("theme file too large".into());
+        }
+        let dir = self.themes_dir();
+        fs::create_dir_all(&dir).map_err(|e| err(&dir, e))?;
+        let mut file = format!("{name}.json");
+        for n in 2.. {
+            if !dir.join(&file).exists() {
+                break;
+            }
+            file = format!("{name} {n}.json");
+        }
+        let path = dir.join(&file);
+        safe_write(&path, text).map_err(|e| err(&path, e))?;
+        Ok(file)
+    }
+
+    /// The Themes folder, created if needed.
+    pub fn themes_reveal(&self) -> Result<PathBuf, String> {
+        let dir = self.themes_dir();
+        fs::create_dir_all(&dir).map_err(|e| err(&dir, e))?;
+        Ok(dir)
+    }
+
     fn save_workspace(&self) -> Result<(), String> {
         let json = serde_json::to_string_pretty(&*self.workspace.lock().unwrap())
             .map_err(|e| e.to_string())?;
@@ -730,6 +809,52 @@ mod tests {
             .unwrap();
         let again = Docs::new(&root.join("Kalkül"), root.join("data/workspace.json")).unwrap();
         assert_eq!(again.state()["active"], "x");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn theme_names(docs: &Docs) -> Vec<String> {
+        docs.themes_list()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.file)
+            .collect()
+    }
+
+    #[test]
+    fn only_json_directly_in_themes_is_listed() {
+        let (docs, root) = store();
+        assert!(theme_names(&docs).is_empty()); // no folder yet
+        let dir = docs.themes_reveal().unwrap();
+        assert_eq!(dir, docs.folder().join("Themes"));
+        fs::write(dir.join("a.json"), "{}").unwrap();
+        fs::write(dir.join("b.txt"), "{}").unwrap();
+        fs::write(dir.join(".hidden.json"), "{}").unwrap();
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub/c.json"), "{}").unwrap();
+        fs::write(docs.folder().join("d.json"), "{}").unwrap();
+        assert_eq!(theme_names(&docs), vec!["a.json"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn theme_files_over_64_kb_are_skipped() {
+        let (docs, root) = store();
+        let dir = docs.themes_reveal().unwrap();
+        fs::write(dir.join("big.json"), " ".repeat(64 * 1024 + 1)).unwrap();
+        fs::write(dir.join("ok.json"), " ".repeat(64 * 1024)).unwrap();
+        assert_eq!(theme_names(&docs), vec!["ok.json"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn saving_a_theme_refuses_paths_and_numbers_duplicates() {
+        let (docs, root) = store();
+        for bad in ["../x", "a/b", "..", "", ".hidden", "a\\b"] {
+            assert!(docs.themes_save(bad, "{}").is_err(), "{bad}");
+        }
+        assert_eq!(docs.themes_save("Mine", "{}").unwrap(), "Mine.json");
+        assert_eq!(docs.themes_save("Mine", "{}").unwrap(), "Mine 2.json");
+        assert_eq!(theme_names(&docs).len(), 2);
         fs::remove_dir_all(root).unwrap();
     }
 }

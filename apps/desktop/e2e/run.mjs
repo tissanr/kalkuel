@@ -1,6 +1,6 @@
 // Desktop e2e: runs the real app through tauri-driver + WebdriverIO.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -122,6 +122,33 @@ const tests = {
     await b.refresh();
     await ready(b);
     assert.equal(await b.$('#filename').getProperty('textContent'), 'Einkauf.md');
+  },
+  async 'a theme file in Themes appears and applies; Save Current as Theme writes a file the check accepts'(b, _file, _env, docs) {
+    await ready(b);
+    const dir = join(docs, 'Themes');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'ocean.json'), JSON.stringify({ name: 'Ocean', light: { bg: '#eef6fb' }, dark: { bg: '#0d1b28' } }));
+    writeFileSync(join(dir, 'bad.json'), JSON.stringify({ name: 'Bad', light: { bg: 'url(x)' } }));
+    await b.execute(() => window.dispatchEvent(new Event('focus'))); // the app re-reads the folder on focus
+    await b.$('#btn-theme').click();
+    const ocean = await b.$('[data-theme-id="ocean"]');
+    await ocean.waitForExist({ timeoutMsg: 'ocean.json not listed' });
+    assert.match(await (await b.$('.ap-bad')).getText(), /bad\.json/);
+    await ocean.click();
+    await b.waitUntil(
+      async () => ['rgb(238, 246, 251)', 'rgb(13, 27, 40)'].includes(await b.execute(() => getComputedStyle(document.body).backgroundColor)),
+      { timeoutMsg: 'theme not applied' },
+    );
+    await (await b.$('[data-save-open]')).click();
+    const name = await b.$('#ap-save-name');
+    await name.setValue('Saved one');
+    await (await b.$('[data-save-do]')).click();
+    await b.waitUntil(() => files(dir).includes('Saved one.json'), { timeoutMsg: `no Saved one.json: ${files(dir)}` });
+    const saved = JSON.parse(readFileSync(join(dir, 'Saved one.json'), 'utf8'));
+    assert.equal(saved.name, 'Saved one');
+    assert.ok(saved.light.bg && saved.dark.bg && saved.light.result, 'colours missing');
+    // the page read it back through its check, so it is listed
+    await (await b.$('[data-theme-id="Saved one"]')).waitForExist({ timeoutMsg: 'saved theme not accepted' });
   },
   async 'New creates a second file'(b, _file, _env, docs) {
     await type(b, '# One');
