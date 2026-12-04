@@ -1,138 +1,99 @@
-# Roadmap: `kalkuel` on the command line and as a desktop app
+# Roadmap: Workspace – several documents in tabs, saved automatically
 
-**Status: done** (all steps merged into `dev`, released in v2026.12.04, installable with Homebrew from v2026.12.04.2 – see README). Next candidate: several documents like Numi (issue #48, still needs design decisions before it becomes a roadmap step).
+Today Kalkül has one document. New, Open and Example replace it, and T4 asks before unsaved text is lost. Numi works differently: every note is kept, nothing has to be saved. This roadmap brings that to Kalkül (issue #48, decisions from 2026-12-04):
 
-When this roadmap started, Kalkül only ran in the browser: saving worked fully only in Chrome, and there was no way to calculate from a terminal.
+- **Documents are files in a visible folder**, by default `~/Documents/Kalkül/`, one `.md` file per document. They can be used with Finder, Git or iCloud.
+- **Tabs** switch between open documents. Closing a tab only closes it; the file stays.
+- **Everything saves itself**, shortly after each change. That includes files opened from elsewhere, which are saved at their own place. The "unsaved changes" dialog from T4 goes away, because nothing can be lost any more.
+- **File names follow the first heading** (`Einkauf.md`) until the user names the file by hand. Files from elsewhere are never renamed automatically.
+- **The browser gets the same**, with the documents in the browser's storage (IndexedDB) instead of a folder.
 
-Goal:
-
-```bash
-kalkuel "19.99 € * 3"        # €59.97
-kalkuel budget.md            # the document with every result after its line
-cat budget.md | kalkuel      # same, from stdin; --json for scripts
-kalkuel                      # interactive: one line in, one result out
-kalkuel open budget.md       # opens the file in the desktop app
-```
-
-…and a real macOS app (Tauri 2): its own window and Dock icon, native open/save, "Open with" for `.md` files. Its `.dmg` is attached to every GitHub release.
-
-The engine does not change. The CLI and the app are thin shells around `packages/engine` and `apps/web`.
-
-*Done earlier: exact decimal arithmetic (D0–D6, PRs #9–#23).*
+Earlier roadmaps: [exact decimal arithmetic](CHANGELOG.md) (D0–D6), [`kalkuel` CLI and desktop app](docs/roadmaps/2026-12-app-cli.md) (C1–C3, T1–T6).
 
 ## Overview
 
 | Step | What | Model | Tested by | Status |
 |---|---|---|---|---|
-| A0 | Roadmap, CLI acceptance tests, CI toolchain | — | — | ✅ #25 |
-| C1 | CLI: expressions, files, stdin, `--json` | Sonnet | `apps/cli/test` (`C1`) | ✅ |
-| C2 | CLI: live exchange rates with a daily cache | Haiku | `apps/cli/test` (`C2`) | ✅ |
-| C3 | CLI: interactive REPL | Sonnet | `apps/cli/test` (`C3`) | ✅ #40 |
-| T1 | Desktop shell: Tauri wraps the web editor | **Opus** | `desktop:check` in `npm run ci` | ✅ #43 |
-| T2 | Desktop e2e: tauri-driver + WebdriverIO | Sonnet | `test:desktop` in `npm run ci` | ✅ #45 (fixed by hand: #47) |
-| T3 | Open a file at launch, save it back | Sonnet | desktop e2e | ✅ #46 |
-| T4 | Native dialogs, "Open with", one window, `kalkuel open`; ask before unsaved text is replaced | Sonnet | desktop e2e + `apps/cli/test` (`T4`) + web e2e | ✅ #49 |
-| T5 | Native menu, window title; macOS traffic lights in the toolbar | Haiku → Sonnet | desktop e2e | ✅ #50 (position fixed by hand: #52) |
-| T6 | Desktop: code font and start position (found in the visual check of T1) | Sonnet | desktop e2e | ✅ #51 |
-| R1 | Release builds with the release version, Homebrew tap | — (by hand) | `test:scripts`, local `brew install` | ✅ #54 |
+| W1 | Storage and autosave: documents folder / IndexedDB, names from the heading, migration of today's document | **Opus** | Rust unit tests, web e2e, desktop e2e | |
+| W2 | Tabs: tab bar, new/close/switch/reopen, tabs come back after a restart | Sonnet | web e2e + visual views, desktop e2e | |
+| W3 | Files from elsewhere as tabs, rename, move to trash, Open Recent, changes on disk | Sonnet | web e2e, desktop e2e, Rust unit tests | |
 
-**Model choice:** Haiku for small changes with a clear template, Sonnet for normal feature work, Opus for T1: a new toolchain (Rust, Tauri, Linux CI) where several things have to fit at once.
+**Model choice:** Opus for W1, because it decides where the user's text lives (folder, IndexedDB, migration, safe writes) and a mistake there loses data. Sonnet for W2 and W3: normal feature work on top of W1.
 
-**Every step can run in the pipeline.** Steps with T are labelled `desktop`: the pipeline then installs Rust, the Tauri system libraries, `tauri-driver` and a virtual display (`.github/actions/desktop-toolchain`). A step is done when its tagged tests pass with the tag deleted, its "done when" holds and `npm run ci` is green. Workflow files can't be changed by the pipeline; everything it needs is already in place.
-
-**Workflow changes reach the pipeline only after a release.** GitHub runs scheduled and manually started workflows from the default branch (`main`). A change to `roadmap.yml` that is merged into `dev` has no effect on the pipeline until the next release PR is merged into `main`. (The composite actions in `.github/actions` are loaded from the checked-out `dev`, so they take effect right away.)
+Every step runs in the pipeline (label `desktop`: Rust, Tauri libraries, tauri-driver, display). A step is done when its "done when" holds and `npm run ci` is green. Workflow files can't be changed by the pipeline.
 
 ## Design (as simple as possible)
 
-- **`apps/cli`**: TypeScript, bundled with `rolldown` (already installed through Vite) into a single file `dist/kalkuel.mjs` with no runtime dependencies. `bin: kalkuel`, so `npm i -g ./apps/cli` or `npm link -w @kalkuel/cli` installs the command. No argument parser library: the options fit into one loop.
-- **Results in the terminal** follow their source with ` → `: `rent + utilities → €1,530.00`, inline results right after the code span, errors as `→ ⚠ message`. Everything else is printed unchanged, so the output is still Markdown.
-- **Exchange rates** like the web app: frankfurter.dev, cached once per day, approximate built-in rates as the last resort. Asked only when the input contains a currency.
-- **`apps/desktop`**: Tauri 2. The frontend is the existing `apps/web` build; no second UI. The web app gets one small module `apps/web/src/files.ts` that uses Tauri's dialog/fs plugins when it runs inside Tauri, and the browser APIs otherwise. The browser version keeps working and keeps its Playwright tests.
-- **Desktop tests** run the real app on Linux (WebKitGTK) through `tauri-driver` and WebdriverIO. The macOS build itself is only checked by the release job – and by a person looking at it (the traffic-light position in #52 was only visible on a Mac).
+- **One store interface** in `apps/web/src/store.ts`, two implementations: desktop (Tauri commands in Rust that work on the documents folder) and browser (IndexedDB). `main.ts` and the tab UI use only the interface. `files.ts` keeps the native dialogs and "Open with"/launch handling.
+- **Rust owns the file system.** The web side never sends arbitrary paths to write. Rust accepts a path only if it is inside the documents folder or was opened by the user (dialog, launch argument, second start, "Open with", Open Recent). Today's `read_file`/`write_file` commands are replaced by store commands with that check.
+- **Writes are safe:** write to a temporary file in the same folder, then rename it over the old one. A failed write never leaves a half-written document.
+- **Editor state per tab:** each tab keeps its own CodeMirror `EditorState` in memory (own undo history, cursor, scroll). Switching tabs swaps the state of the one `EditorView`.
+- **No new UI framework.** The tab bar is plain DOM + CSS like the toolbar.
 
 ## Contracts
 
 | | |
 |---|---|
-| `npm run ci` | typecheck → all unit tests → web e2e → (from T1) `desktop:check` → (from T2) `test:desktop`. CI and the pipeline gate run exactly this. |
-| `npm test` | every workspace with a `test` script (`npm test --workspaces --if-present`) |
-| `apps/cli/dist/kalkuel.mjs` | the built CLI; `apps/cli`'s `test` script builds it first |
-| `KALKUEL_CACHE_DIR` | cache directory, default `$XDG_CACHE_HOME/kalkuel` or `~/.cache/kalkuel`; rates in `rates.json` as `{ rates, date, fetchedAt }` |
-| `KALKUEL_RATES_URL` | rates URL, default `https://api.frankfurter.dev/v1/latest?base=EUR` |
-| `KALKUEL_APP` | program `kalkuel open` starts; default: `open -a Kalkül` on macOS, `kalkuel-desktop` from `PATH` elsewhere |
-| `npm run desktop:build` | Tauri release bundle; passes extra arguments on (`-- --target universal-apple-darwin`). Used by `release.yml`. |
-| Release assets | `Kalkuel-<version>-universal.dmg`, `kalkuel-<version>.tar.gz` (`<version>` = tag without `v`); the Homebrew formula and cask point at them (`.github/scripts/homebrew.mjs`) |
-| `apps/desktop/src-tauri` | the Rust side; `Cargo.lock` is committed |
+| Documents folder | default `~/Documents/Kalkül` (Linux: `$XDG_DOCUMENTS_DIR/Kalkül`, else `~/Documents/Kalkül`), created on first start. `KALKUEL_DOCS_DIR` overrides it (tests use this). From W3 it can be changed in the File menu. |
+| Desktop state | `workspace.json` in the app data dir: open tabs (paths), active tab, recently closed tabs, names set by hand, Open Recent, chosen folder. Small, rewritten safely like documents. |
+| Browser storage | IndexedDB database `kalkuel`: store `docs` (`id`, `name`, `text`, `modified`, `pinned`), store `state` (tabs, active, closed, recent). |
+| Store interface | `apps/web/src/store.ts`: `list()`, `create(text?)`, `read(id)`, `write(id, text)`, `rename(id, name)`, `trash(id)`, `state()`/`saveState()`. A document is `{ id, name, external, modified }`; desktop ids are paths, browser ids are generated. |
+| Autosave | 500 ms after the last change, and right away on tab switch, tab close, window close and `⌘S`/`Ctrl+S`. |
+| File names | from the first heading, else the first non-empty line; Markdown markup removed; `/ \ : * ? " < > |` removed; trimmed; at most 60 characters; empty → `Untitled`. Unique in the folder with ` 2`, ` 3` … Renamed on autosave when the derived name changes, unless the name was set by hand or the file is from elsewhere. |
+| Test hooks | `KALKUEL_DOCS_DIR` (desktop). Web e2e clears IndexedDB in `openDoc()` (`apps/web/e2e/helpers.ts`). |
 
 ## Steps
 
-### C1 · CLI basics — Sonnet
-- `apps/cli/src/main.ts` (+ small modules if it helps), build script `rolldown … --platform node --format esm` → `dist/kalkuel.mjs` with `#!/usr/bin/env node`. `test` script: `npm run build && vitest run`. Add `apps/cli` to `npm run typecheck`.
-- Arguments: options anywhere (`--json`, `--locale en|de`, `--offline`, `--repl`, `--help`, `--version`); `-` or nothing = stdin; one argument ending in `.md`/`.markdown`/`.txt` = file; otherwise all arguments joined with spaces = expression.
-- Expression: result to stdout, exit 0; error or "Not a calculation" to stderr, exit 1. Unknown option or missing file: exit 2.
-- Document: print the input with results (see Design). Line errors do not change the exit code.
-- `--json`: expression `{ "text" }` or `{ "error" }`; document `{ "lines": [{ "line", "text" | "error" | "inline": [{ "text" | "error" }] }], "vars": { name: text } }`, lines 1-based, only lines with a result.
-- C1 does not fetch rates yet: it always uses the engine's built-in rates (`--offline` is accepted and changes nothing yet).
-- README: install and usage. SPEC.md: new section "Command line".
-- **Done when:** all `C1` tags are deleted and `npm run ci` is green.
+### W1 · Storage and autosave — Opus · `desktop`
+- `apps/web/src/store.ts` with both implementations (see Contracts). Rust: commands for list/create/read/write/rename/trash in the documents folder, with the path check and safe writes (see Design). Remove `read_file`/`write_file`.
+- Still **one document on screen** (tabs come in W2), but it lives in the store: typing autosaves it; **New (+)** creates a new document and shows it, the previous one stays in the folder; **Open…** starts in the documents folder; **Example** creates a new document with the example text. A file opened from elsewhere (launch argument, second start, "Open with", Open…) is shown and autosaved at its own place.
+- File names follow the heading (see Contracts).
+- **Remove the unsaved-changes machinery from T4:** `ask_unsaved`, `unsaved.ts`, the dirty state, `kalkuel:dirty`, the `•` in the title, `apps/web/e2e/unsaved.spec.ts`. Replace its tests with autosave tests. `⌘S` saves right away; Save as… stays.
+- **Migration, so nothing is lost:** on first start of the new version, if `localStorage` has a document (`kalkuel:doc`) that is not empty and not the unchanged example, it becomes a document in the store (name from its heading). Then `kalkuel:doc`/`kalkuel:name`/`kalkuel:dirty` are removed. Test it.
+- Tests:
+  - Rust unit tests: names (heading, first line, markup, forbidden characters, length, ` 2`), path check (outside the folder → error, opened file → ok), safe write.
+  - Web e2e: text survives a reload; New keeps the old document (`list()` has both); a heading change renames; migration from `localStorage`.
+  - Desktop e2e (with `KALKUEL_DOCS_DIR`): typing creates `<heading>.md` in the folder with the text; New creates a second file; a launched external file gets the edit written to its own path.
+- SPEC.md: rewrite "5. Files & export" and the "Unsaved changes" part of "Desktop app". README: one short paragraph on where documents live.
+- **Done when:** the tests above pass, nothing of the T4 unsaved dialog is left, and `npm run ci` is green.
 
-### C2 · Exchange rates — Haiku
-- Load rates before evaluating, only if the input mentions a currency (a code from `currencyCodes()` or a currency symbol).
-- Order: today's cache → fetch `KALKUEL_RATES_URL` (5 s timeout) and write the cache → older cache → built-in rates with a note on stderr: `Exchange rates: approximate (offline)`.
-- `--offline`: cache if present, otherwise built-in rates; never fetch.
-- **Done when:** all `C2` tags are deleted and `npm run ci` is green.
+### W2 · Tabs — Sonnet · `desktop`
+- A tab bar directly under the toolbar, in the browser and the app. One tab per open document: its name without `.md`; files from elsewhere get a small icon and their path as tooltip. Active tab highlighted. Too many tabs → the bar scrolls horizontally and keeps the active tab visible.
+- **+** (and `⌘T`/`Ctrl+T`) opens a new document in a new tab. Close with the tab's `×`, middle click, `⌘W`/`Ctrl+W`. Closing the last tab opens a new empty one (the window stays). A document that was never written to (empty) is deleted when its tab closes.
+- Switch with a click, `⌃Tab`/`⌃⇧Tab`, `⌘1`…`⌘9`. `⌘⇧T` reopens the last closed tab.
+- Open… and Example open a new tab (or switch to the tab if that file is already open).
+- Each tab keeps its own editor state (undo, cursor, scroll; see Design).
+- **Tabs come back after a restart:** open tabs and the active tab are saved in the workspace state.
+- Window title: `<active name> – Kalkül`. Desktop menu File: New Tab, Close Tab, Reopen Closed Tab (same functions as the shortcuts).
+- macOS: the traffic lights stay in the toolbar row; the tab bar is below it. Check that `.desktop-mac` still looks right.
+- Tests: web e2e for each action above (incl. restart = reload), desktop e2e: two tabs, switch, restart → both back. Visual views in `visual.spec.ts`: `tabs-light`, `tabs-dark`, `tabs-many` (overflow), `tabs-desktop-mac`; reference images via the `update-screenshots` label or on Linux. **Look at them** (AGENTS.md) and say in the PR that the macOS window still needs a look on a Mac.
+- **Done when:** the tests and views above exist and pass, and `npm run ci` is green.
 
-### C3 · Interactive REPL — Sonnet
-- Starts with `--repl`, or with no arguments when stdin is a terminal (`process.stdin.isTTY`). Otherwise no arguments still means "document from stdin".
-- Each line is appended to an in-memory document; the result of that line is printed (`⚠ message` for errors, nothing for prose). So variables, `prev` and `sum` work as in the editor.
-- `:clear` empties the document, `:quit` or Ctrl-D ends. Prompt `> ` and line editing (Node `readline`) only on a terminal.
-- **Done when:** all `C3` tags are deleted and `npm run ci` is green.
-
-### T1 · Desktop shell — Opus · `desktop`
-- `apps/desktop` with `@tauri-apps/cli` and `src-tauri` (Tauri 2): window "Kalkül", 1100×800, frontend = `apps/web` (`beforeBuildCommand` builds it, `frontendDist` → `../../web/dist`, dev URL → the Vite dev server). Bundle id `io.kalkuel.app`, product name `Kalkül`, binary `kalkuel-desktop`, icons generated with `tauri icon`.
-- CSP allows `https://api.frankfurter.dev` (exchange rates).
-- Scripts: `desktop:dev`, `desktop:build` (passes arguments on), `desktop:check` = `cargo fmt --check && cargo clippy -- -D warnings && cargo test`, all from the root. Add `desktop:check` to `npm run ci`.
-- README: how to run and build the app.
-- **Done when:** `npm run ci` (now including `desktop:check`) is green in the pipeline and `npm run desktop:build -- --no-bundle` succeeds on Linux.
-
-### T2 · Desktop e2e — Sonnet · `desktop`
-- `apps/desktop/e2e` with WebdriverIO + `tauri-driver` (Tauri's documented setup). The test builds the app in debug mode once (`tauri build --debug --no-bundle`) and starts it per test with a clean data directory.
-- First tests: the editor shows `€59.97` for `19.99 € * 3`; prose gets no result; theme toggle works.
-- Root script `test:desktop`; add it to `npm run ci`. If `tauri-driver` or `DISPLAY` is missing (e.g. on a Mac), it prints why and exits 0, so `npm run ci` still works locally; in CI both are always present.
-- **Done when:** the desktop e2e tests pass in CI and `npm run ci` is green.
-
-### T3 · Open at launch, save back — Sonnet · `desktop`
-- `apps/web/src/files.ts`: `openFile`, `saveFile`, `saveFileAs`, `onOpenRequest`. In Tauri via `@tauri-apps/plugin-fs`/`-dialog` (permissions in `capabilities/`), in the browser as today. `main.ts` uses only this module.
-- `kalkuel-desktop path/to/file.md` opens the file (read in Rust from `argv`, sent to the window). The file name shows in the toolbar; ⌘S/Ctrl+S writes back to the same file without a dialog.
-- Desktop e2e: start with a temp file → its results show; type a line, Ctrl+S → the file on disk contains it.
-- Web e2e stays green (browser path unchanged).
-- **Done when:** the new desktop e2e tests pass and `npm run ci` is green.
-
-### T4 · Dialogs, "Open with", one window, `kalkuel open` — Sonnet · `desktop`
-- Open… / Save as… use the native dialogs in Tauri.
-- `tauri-plugin-single-instance`: starting the app again with a file opens it in the running window. macOS "Open with"/double-click: file association for `.md` and `RunEvent::Opened`.
-- `kalkuel open <file>`: absolute path, start `KALKUEL_APP` (see Contracts) detached, exit 0; missing file: exit 2.
-- Desktop e2e: second start with another file → the first window shows it.
-- **Done when:** all `T4` tags are deleted, the new desktop e2e test passes and `npm run ci` is green.
-
-### T5 · Menu and title — Haiku · `desktop`
-- Native menu: File (New, Open…, Save, Save as…, Quit), Edit (standard), View (Preview, Results, Theme). Items call the same functions as the toolbar.
-- Window title `name.md – Kalkül`, with `•` when there are unsaved changes.
-- Desktop e2e: the title follows file name and unsaved state.
-- **Done when:** the new desktop e2e test passes and `npm run ci` is green.
+### W3 · Files from elsewhere, rename, trash — Sonnet · `desktop`
+- Files from elsewhere (Open…, launch argument, second start, "Open with", `kalkuel open`) open as a tab, or switch to it if it is already open. They are autosaved in place and never renamed automatically. Closing the tab only removes it from the tab bar.
+- **Open Recent** (File menu and a toolbar dropdown next to Open): the last 10 documents, from the folder and from elsewhere. Missing files are skipped.
+- **Rename:** double-click a tab name → edit in place; Enter renames the file (Escape cancels). A name set by hand stops automatic renaming for that document. Also in the tab's context menu.
+- **Move to Trash** (tab context menu): desktop moves the file to the system trash (the `trash` crate) and closes the tab; browser asks with `confirm()` and deletes the document.
+- **Changed on disk:** before writing, compare the file's modification time with the one Kalkül read. If someone else changed it and the tab has no pending edits, reload it. If both changed, keep both: write Kalkül's text as `<name> (Kalkül).md` next to it, open that in a tab, and show a short notice.
+- Desktop File menu: **Choose Documents Folder…** (native folder dialog; stored in the workspace state; open tabs from the old folder stay open).
+- Browser: Chrome/Edge keep the file handle (in IndexedDB) and save in place; other browsers import the file as a new document in the store and say so in a short notice.
+- Tests: web e2e (rename, trash, Open Recent, import in a browser without file handles), desktop e2e (external file autosaved and not renamed, rename on disk, changed-on-disk reload), Rust unit tests (trash path check, conflict name).
+- SPEC.md and README updated.
+- **Done when:** the tests above pass and `npm run ci` is green.
 
 ## Tests
 
 | Level | Where | What | Runs |
 |---|---|---|---|
 | Engine | `packages/engine/test/*.test.ts` | document in → displayed text out | `npm test` |
-| CLI | `apps/cli/test/cli.test.ts` | the built `kalkuel` as a real process: arguments, stdin, files, exit codes, rates from a local test server | `npm test` |
-| Web e2e (Playwright) | `apps/web/e2e/*.spec.ts` | the editor in Chromium | `npm run test:e2e` |
-| Desktop e2e (from T2) | `apps/desktop/e2e` | the real app via `tauri-driver` on Linux | `npm run test:desktop` |
+| CLI | `apps/cli/test/cli.test.ts` | the built `kalkuel` as a real process | `npm test` |
+| Rust | `apps/desktop/src-tauri` (`cargo test`) | names, path check, safe write, trash, conflicts | `npm run desktop:check` |
+| Web e2e (Playwright) | `apps/web/e2e/*.spec.ts` | the editor in Chromium, store in IndexedDB; visual views in `visual.spec.ts` | `npm run test:e2e` |
+| Desktop e2e | `apps/desktop/e2e/run.mjs` | the real app via `tauri-driver` on Linux, documents folder via `KALKUEL_DOCS_DIR` | `npm run test:desktop` |
 | Everything | `.github/workflows/ci.yml`, pipeline gate | all of the above | `npm run ci` |
 
-The CLI acceptance tests were written before the CLI and carry the tag of the step that makes them pass (`step('C1')`). They run as "expected to fail" (`it.fails`). As soon as a step works, its tests turn red until the tag is deleted. They were checked against a throwaway prototype, so all of them can pass together. Desktop steps write their own e2e tests, because the harness only exists from T2.
+Each step writes its own tests. The desktop e2e runner starts every test with a clean data directory; give every test its own `KALKUEL_DOCS_DIR` too, and end every app process a test started (AGENTS.md, #47).
 
 ## Not part of this roadmap
 
-Code signing with an Apple Developer ID and notarization (the app is only ad-hoc signed), Windows/Linux packages, auto-update, a sidebar with a folder of files, export to HTML/PDF.
+Folders inside the documents folder, full-text search, sync between devices (beyond what iCloud/Dropbox do with the folder), merging conflicting edits, export to HTML/PDF, a sidebar.

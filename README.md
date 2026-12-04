@@ -2,7 +2,7 @@
 
 A Markdown editor that calculates – notes and calculations in one document, inspired by Numi. Runs in the browser, as a macOS app and on the command line (`kalkuel`). Early version.
 
-Behaviour: [SPEC.md](SPEC.md). How the app and CLI were built, step by step: [ROADMAP.md](ROADMAP.md). What was built when, and in which release: [CHANGELOG.md](CHANGELOG.md). Rules for everyone working on the code (people and agents): [AGENTS.md](AGENTS.md).
+Behaviour: [SPEC.md](SPEC.md). What is being built now, step by step: [ROADMAP.md](ROADMAP.md) (earlier roadmaps in `docs/roadmaps/`). What was built when, and in which release: [CHANGELOG.md](CHANGELOG.md). Rules for everyone working on the code (people and agents): [AGENTS.md](AGENTS.md).
 
 ## Install (macOS, Homebrew)
 

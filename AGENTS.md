@@ -1,13 +1,13 @@
 # AGENTS.md
 
-See README.md, SPEC.md (behavior), ROADMAP.md (current work), CHANGELOG.md (what was built when, and in which release).
+See README.md, SPEC.md (behavior), ROADMAP.md (current work; finished roadmaps in `docs/roadmaps/`), CHANGELOG.md (what was built when, and in which release).
 
 - `npm run ci` must pass. Never weaken, skip or delete tests to get there.
 - Calculation logic lives in `packages/engine` (no DOM); `apps/web` only renders.
 - Values are `Decimal` (`num.ts`), never JS floats.
 - Behavior changes need a test and a SPEC.md update.
 - PRs go into `dev`, not `main`.
-- Workflow files (`.github/workflows`) are changed by hand, in their own PR. Changes to `roadmap.yml` take effect only after the next release to `main` (see ROADMAP.md).
+- Workflow files (`.github/workflows`) are changed by hand, in their own PR. Changes to `roadmap.yml` take effect only after the next release to `main`: GitHub runs scheduled and manually started workflows from the default branch. (Composite actions in `.github/actions` are loaded from `dev` and take effect right away.)
 
 ## Visual check (every UI change, every agent)
 
