@@ -1,6 +1,6 @@
 // Desktop e2e: runs the real app through tauri-driver + WebdriverIO.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -30,11 +30,28 @@ stopApps();
 const build = spawnSync('npx', ['tauri', 'build', '--debug', '--no-bundle'], { cwd: desktop, stdio: 'inherit' });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
+/** Waits until the app has loaded its document. */
+async function ready(b) {
+  await b.$('body[data-ready]').waitForExist({ timeoutMsg: 'app did not load its document' });
+}
+
+/** File names in a folder, sorted. */
+const files = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+/** Types `text` at the end of the document. */
+async function append(b, text) {
+  await (await b.$('.cm-content')).click();
+  await b.keys(['Control', 'End']);
+  await b.keys(text);
+}
+
 async function type(b, text) {
-  // start from an empty document (the app opens with an example otherwise)
-  await b.$('.cm-content').waitForExist();
-  await b.execute(() => localStorage.setItem('kalkuel:doc', ''));
-  await b.refresh();
+  // start from a new, empty document (the app opens with an example otherwise)
+  await ready(b);
+  await b.$('#btn-new').click();
+  await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'Untitled.md', {
+    timeoutMsg: 'New did not show Untitled.md',
+  });
   const editor = await b.$('.cm-content');
   await editor.waitForExist();
   await editor.click();
@@ -58,7 +75,8 @@ const tests = {
     assert.equal((await prose.$$('.cm-calc-result')).length, 0, 'prose line has a result');
   },
   async 'code font is JetBrains Mono, not a fallback'(b) {
-    await b.$('.cm-content').waitForExist();
+    await ready(b);
+    // a document from before the workspace: migrated into the store and shown
     await b.execute(() => localStorage.setItem('kalkuel:doc', '```calc\n1 + 1\n```\n'));
     await b.refresh();
     await b.waitUntil(async () => (await b.$$('.cm-md-codeblock')).length > 0, { timeoutMsg: 'no code block line' });
@@ -77,7 +95,7 @@ const tests = {
     assert.equal(loaded, true, 'JetBrains Mono Variable is not loaded in the webview');
   },
   async 'starts scrolled to the top'(b) {
-    await b.$('.cm-content').waitForExist();
+    await ready(b);
     await b.pause(500);
     assert.equal(await b.execute(() => document.querySelector('.cm-scroller').scrollTop), 0);
   },
@@ -90,6 +108,27 @@ const tests = {
       seen.add(await b.$('html').getAttribute('data-theme'));
     }
     assert.ok(seen.has('dark') && seen.has('light'), `themes seen: ${[...seen]}`);
+  },
+  async 'typing creates <heading>.md in the documents folder'(b, _file, _env, docs) {
+    await type(b, '# Einkaufmilk = 2 €');
+    const einkauf = join(docs, 'Einkauf.md');
+    await b.waitUntil(() => existsSync(einkauf) && readFileSync(einkauf, 'utf8') === '# Einkauf\nmilk = 2 €', {
+      timeoutMsg: `no Einkauf.md with the text: ${files(docs)}`,
+    });
+    assert.ok(!files(docs).includes('Untitled.md'), `Untitled.md left: ${files(docs)}`);
+    await b.waitUntil(async () => (await b.getTitle()) === 'Einkauf.md – Kalkül', { timeoutMsg: `title: ${await b.getTitle()}` });
+    // and it is shown again after a restart of the page
+    await b.refresh();
+    await ready(b);
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'Einkauf.md');
+  },
+  async 'New creates a second file'(b, _file, _env, docs) {
+    await type(b, '# One');
+    await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
+    await b.$('#btn-new').click();
+    await b.waitUntil(() => files(docs).includes('Untitled.md'), { timeoutMsg: `no Untitled.md: ${files(docs)}` });
+    assert.ok(files(docs).includes('One.md'), `One.md gone: ${files(docs)}`);
+    assert.equal(readFileSync(join(docs, 'One.md'), 'utf8'), '# One');
   },
 };
 
@@ -111,14 +150,15 @@ const fileTests = {
     await b.keys(['Control', 's']);
     await b.waitUntil(() => readFileSync(file, 'utf8').includes('saved = 7'), { timeoutMsg: 'file not written' });
   },
-  async 'the window title follows file name and unsaved state'(b, file) {
+  async 'edits to a launched file are saved by themselves at its own path'(b, file, env, docs) {
     await b.waitUntil(async () => (await b.getTitle()) === 'launch.md – Kalkül', { timeoutMsg: `title: ${await b.getTitle()}` });
-    await (await b.$('.cm-content')).click();
-    await b.keys(['Control', 'End']);
-    await b.keys('\nt = 1');
-    await b.waitUntil(async () => (await b.getTitle()) === '• launch.md – Kalkül', { timeoutMsg: `no • in: ${await b.getTitle()}` });
-    await b.keys(['Control', 's']);
-    await b.waitUntil(async () => (await b.getTitle()) === 'launch.md – Kalkül', { timeoutMsg: `• stayed: ${await b.getTitle()}` });
+    await append(b, '\n# Heading\nt = 1');
+    await b.waitUntil(() => readFileSync(file, 'utf8').includes('t = 1'), { timeoutMsg: 'file not written' });
+    // never renamed, nothing added to the documents folder, no "unsaved" marker
+    assert.ok(existsSync(file), 'launch.md was renamed');
+    assert.deepEqual(files(dirname(file)), ['launch.md']);
+    assert.deepEqual(files(docs), []);
+    assert.equal(await b.getTitle(), 'launch.md – Kalkül');
   },
   async 'a second start with another file opens it in the running window'(b, file, env) {
     await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
@@ -136,25 +176,19 @@ const fileTests = {
       timeoutMsg: 'no 42 from the second file',
     });
   },
-  async 'a second start asks before replacing unsaved text; Cancel keeps it'(b, file, env) {
+  async 'a second start saves the edit to the first file before showing the second'(b, file, env) {
     await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
       timeoutMsg: 'file not opened',
     });
-    await b.execute(() => {
-      window.__asked = 0;
-      window.__kalkuelAskUnsaved = () => (window.__asked++, 'cancel'); // test hook instead of the native dialog
-    });
-    await (await b.$('.cm-content')).click();
-    await b.keys(['Control', 'End']);
-    await b.keys('\nk = 7');
+    await append(b, '\nk = 7');
     const other = join(dirname(file), 'other.md');
     writeFileSync(other, '6 * 7\n');
     const second = spawnSync(app, [other], { env, timeout: 15000 });
     assert.equal(second.status, 0, `second start did not exit with 0: ${second.error ?? second.stderr}`);
-    await b.waitUntil(async () => (await b.execute(() => window.__asked)) === 1, { timeoutMsg: 'not asked' });
-    assert.equal(await b.$('#filename').getProperty('textContent'), 'launch.md');
-    const content = await b.$('.cm-content').getProperty('textContent');
-    assert.ok(content.includes('k = 7'),`text was replaced: ${JSON.stringify(content)}`);
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'other.md', {
+      timeoutMsg: 'second file not shown',
+    });
+    assert.ok(readFileSync(file, 'utf8').includes('k = 7'), 'edit to launch.md lost');
   },
 };
 
@@ -184,9 +218,10 @@ function stopApps() {
 }
 
 async function run(name, fn, file) {
-  // clean data directory per test: the app inherits it from tauri-driver
+  // clean data directory and documents folder per test: the app inherits them from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
-  const env = { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data };
+  const docs = join(data, 'Kalkül');
+  const env = { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data, KALKUEL_DOCS_DIR: docs };
   const driver = spawn('tauri-driver', [], { stdio: 'inherit', env });
   let b;
   try {
@@ -197,7 +232,7 @@ async function run(name, fn, file) {
       logLevel: 'error',
       capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app, args: file ? [file] : [] } },
     });
-    await fn(b, file, env);
+    await fn(b, file, env, docs);
     console.log(`ok   ${name}`);
     return true;
   } catch (e) {

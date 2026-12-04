@@ -11,16 +11,17 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
-import { attachPath, forgetFile, hasFile, inTauri, invoke, isAbort, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFile, saveFileAs } from './files';
-import { askUnsaved } from './unsaved';
+import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
+import { store as docs, type Doc } from './store';
 import sample from './sample.md?raw';
 
-const DOC_KEY = 'kalkuel:doc';
-const NAME_KEY = 'kalkuel:name';
 const PREVIEW_KEY = 'kalkuel:preview';
 const RESULTS_KEY = 'kalkuel:results';
 const THEME_KEY = 'kalkuel:theme';
-const DIRTY_KEY = 'kalkuel:dirty';
+/** Before the workspace, the one document lived in localStorage under these keys. */
+const OLD_KEYS = ['kalkuel:doc', 'kalkuel:name', 'kalkuel:dirty'];
+/** Autosave this long after the last change. */
+const SAVE_DELAY = 500;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -42,47 +43,16 @@ const store = {
 };
 
 // ---------------------------------------------------------------------------
-// File state
-
-let fileName = store.get(NAME_KEY) ?? 'Untitled.md';
-let dirty = store.get(DIRTY_KEY) === '1'; // kept across restarts: text never saved to a file stays "unsaved"
-
-function setFileName(name: string) {
-  fileName = name;
-  store.set(NAME_KEY, name);
-  $('filename').textContent = name;
-  updateTitle();
-}
-/** `name.md – Kalkül`, with `•` in front while there are unsaved changes (also the native window title). */
-function updateTitle() {
-  const title = `${dirty ? '• ' : ''}${fileName} – Kalkül`;
-  document.title = title;
-  if (inTauri) void invoke('set_title', { title });
-}
-function setDirty(d: boolean) {
-  dirty = d;
-  store.set(DIRTY_KEY, d ? '1' : '0');
-  $('dirty').hidden = !d;
-  updateTitle();
-}
-/** Unsaved changes worth asking about: an empty document or the unchanged example is not. */
-function hasUnsaved() {
-  const text = view.state.doc.toString();
-  return dirty && text !== '' && text !== sample;
-}
-
-// ---------------------------------------------------------------------------
 // Editor
 
 const previewCompartment = new Compartment();
 let previewOn = store.get(PREVIEW_KEY) !== 'off';
 let resultsOn = store.get(RESULTS_KEY) !== 'off';
-let saveTimer: number | undefined;
 
-const view = new EditorView({
-  parent: $('editor'),
-  state: EditorState.create({
-    doc: store.get(DOC_KEY) ?? sample,
+/** A fresh editor state per document (its own undo history). */
+const makeState = (doc: string) =>
+  EditorState.create({
+    doc,
     extensions: [
       history(),
       drawSelection(),
@@ -97,63 +67,99 @@ const view = new EditorView({
       calc(),
       placeholder('Start typing … e.g. "rent = 1250 €"'),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...completionKeymap, indentWithTab]),
-      EditorView.updateListener.of((u) => {
-        if (!u.docChanged) return;
-        setDirty(true);
-        clearTimeout(saveTimer);
-        saveTimer = window.setTimeout(() => store.set(DOC_KEY, u.state.doc.toString()), 300);
-      }),
+      EditorView.updateListener.of((u) => u.docChanged && scheduleSave()),
     ],
-  }),
-});
+  });
 
-function setDoc(text: string, name: string) {
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 } });
-  store.set(DOC_KEY, text);
-  setFileName(name);
-  setDirty(false);
+const view = new EditorView({ parent: $('editor'), state: makeState('') });
+
+// ---------------------------------------------------------------------------
+// The document on screen, saved automatically
+
+let current: Doc | null = null;
+let pending = false; // edits not written yet
+let timer: number | undefined;
+let saving: Promise<void> = Promise.resolve(); // writes run one after the other
+let failed = false; // the last write failed (reported once, not on every retry)
+
+function scheduleSave() {
+  pending = true;
+  clearTimeout(timer);
+  timer = window.setTimeout(() => void save(), SAVE_DELAY);
+}
+
+/** Writes pending edits right away. Resolves once they are written (or the write failed). */
+function save(): Promise<void> {
+  clearTimeout(timer);
+  saving = saving.then(async () => {
+    const doc = current;
+    if (!pending || !doc) return;
+    pending = false;
+    try {
+      const saved = await docs.write(doc.id, view.state.doc.toString());
+      failed = false;
+      if (current !== doc) return;
+      setCurrent(saved);
+      if (saved.id !== doc.id) await docs.saveState({ active: saved.id });
+    } catch (e) {
+      if (current === doc) pending = true; // written again with the next change or save
+      console.error(e);
+      if (!failed) alert(`Could not save ${doc.name}: ${e}`);
+      failed = true;
+    }
+  });
+  return saving;
+}
+
+/** `name.md – Kalkül` (also the native window title). */
+function setCurrent(doc: Doc) {
+  current = doc;
+  $('filename').textContent = doc.name;
+  $('filename').title = doc.external ? doc.id : '';
+  const title = `${doc.name} – Kalkül`;
+  document.title = title;
+  if (inTauri) void invoke('set_title', { title });
+}
+
+/** Saves the document on screen, then shows `doc`. Stays on the current one if that save fails. */
+async function show(doc: Doc, text?: string) {
+  text ??= await docs.read(doc.id);
+  await save(); // last: also writes what was typed while `doc` was read
+  if (pending && current) throw new Error(`${current?.name} could not be saved`);
+  setCurrent(doc);
+  view.setState(makeState(text));
+  await docs.saveState({ active: doc.id });
   view.focus();
 }
 
 // ---------------------------------------------------------------------------
 // Commands
 
-/** Before the text is replaced or the window closes: true if that may go ahead. */
-async function mayReplace() {
-  if (!hasUnsaved()) return true;
-  const choice = await askUnsaved(fileName);
-  if (choice === 'save') return saveDoc();
-  return choice === 'discard';
-}
+const report = (what: string) => (e: unknown) => {
+  if (!isAbort(e)) alert(`${what}: ${e}`);
+};
 
-async function newDoc() {
-  if (!(await mayReplace())) return;
-  forgetFile();
-  setDoc('', 'Untitled.md');
+/** New (+) and Example: a new document in the store; the previous one stays. */
+async function newDoc(text = '') {
+  await show(await docs.create(text), text);
 }
 
 async function openDoc() {
-  if (!(await mayReplace())) return;
-  try {
-    const f = await openFile();
-    if (f) setDoc(f.text, f.name);
-  } catch (e) {
-    if (!isAbort(e)) alert(`Could not open file: ${e}`);
-  }
+  const f = await openFile();
+  if (!f) return;
+  if ('doc' in f) await show(f.doc); // desktop: shown and saved at its own place
+  else await newDoc(f.text); // browser: the file's text becomes a document in the store
 }
 
-/** Returns true if the text was written. */
-async function saveDoc(saveAs = false) {
-  const text = view.state.doc.toString();
-  try {
-    setFileName(await (saveAs ? saveFileAs : saveFile)(text, fileName));
-    setDirty(false);
-    return true;
-  } catch (e) {
-    if (!isAbort(e)) alert(`Could not save file: ${e}`);
-    return false;
-  }
+/** Save as…: a copy where the user chooses; the document on screen stays where it is. */
+async function saveAs() {
+  await save();
+  await saveFileAs(view.state.doc.toString(), current?.name ?? 'Untitled.md');
 }
+
+const newCmd = () => void newDoc().catch(report('Could not create a document'));
+const openCmd = () => void openDoc().catch(report('Could not open file'));
+const saveAsCmd = () => void saveAs().catch(report('Could not save file'));
 
 function applyResults() {
   document.body.classList.toggle('hide-results', !resultsOn);
@@ -208,35 +214,30 @@ function setResults(on: boolean) {
 
 $('btn-theme').addEventListener('click', cycleTheme);
 
-$('btn-new').addEventListener('click', () => void newDoc());
-$('btn-open').addEventListener('click', () => void openDoc());
-$('btn-save').addEventListener('click', () => void saveDoc());
+$('btn-new').addEventListener('click', newCmd);
+$('btn-open').addEventListener('click', openCmd);
+$('btn-save').addEventListener('click', () => void save());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
 $<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
 $<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
-$('btn-sample').addEventListener('click', async () => {
-  if (!(await mayReplace())) return;
-  forgetFile();
-  setDoc(sample, 'Example.md');
-});
+$('btn-sample').addEventListener('click', () => void newDoc(sample).catch(report('Could not create a document')));
 
 window.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
   const k = e.key.toLowerCase();
   if (k === 's') {
     e.preventDefault();
-    void saveDoc(e.shiftKey);
+    if (e.shiftKey) saveAsCmd();
+    else void save();
   } else if (k === 'o') {
     e.preventDefault();
-    void openDoc();
+    openCmd();
   }
 });
-window.addEventListener('beforeunload', (e) => {
-  if (dirty && hasFile()) e.preventDefault();
-});
+// leaving the page, or the window going to the background: write what is pending
+window.addEventListener('pagehide', () => void save());
+document.addEventListener('visibilitychange', () => document.hidden && void save());
 
-setFileName(fileName);
-$('dirty').hidden = !dirty;
 applyResults();
 applyTheme();
 // Desktop on macOS: the traffic lights sit inside the toolbar (see style.css)
@@ -244,29 +245,57 @@ if (inTauri && /Mac/.test(navigator.platform)) {
   document.documentElement.classList.add('desktop-mac');
   document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
 }
-view.focus();
-// Start at the top (the desktop webview may restore a scroll position or scroll on focus)
-const toTop = () => (view.scrollDOM.scrollTop = 0);
-toTop();
-requestAnimationFrame(toTop);
-window.addEventListener('load', toTop, { once: true });
 onMenuCommand((id) => {
-  if (id === 'new') void newDoc();
-  else if (id === 'open') void openDoc();
-  else if (id === 'save') void saveDoc();
-  else if (id === 'save_as') void saveDoc(true);
+  if (id === 'new') newCmd();
+  else if (id === 'open') openCmd();
+  else if (id === 'save') void save();
+  else if (id === 'save_as') saveAsCmd();
   else if (id === 'preview') setPreview(!previewOn);
   else if (id === 'results') setResults(!resultsOn);
   else if (id === 'theme') cycleTheme();
 });
-onOpenRequest(async (f) => {
-  if (!(await mayReplace())) return;
-  if (f.path) attachPath(f.path);
-  setDoc(f.text, f.name);
-});
-onCloseRequest(async () => {
-  if (await mayReplace()) void invoke('exit_app');
-});
+onOpenRequest((doc) => void show(doc).catch(report('Could not open file')));
+onCloseRequest(() => void save().finally(() => invoke('exit_app')));
+
+// ---------------------------------------------------------------------------
+// Start
+
+/**
+ * Before the workspace, the document lived in localStorage. If it holds real text (not empty, not
+ * the unchanged example), it becomes a document in the store. The old keys are removed only after that.
+ */
+async function migrate(): Promise<Doc | null> {
+  const old = store.get('kalkuel:doc');
+  const doc = old !== null && old.trim() !== '' && old !== sample ? await docs.create(old) : null;
+  try {
+    for (const k of OLD_KEYS) localStorage.removeItem(k);
+  } catch {
+    /* storage unavailable */
+  }
+  return doc;
+}
+
+/** The document to show at start: a launched file, a migrated one, the last one shown, the newest, or the example. */
+async function start() {
+  const migrated = await migrate();
+  const first = (await launchFile()) ?? migrated;
+  if (first) return show(first);
+  const { active } = await docs.state();
+  const list = await docs.list();
+  const last = list.find((d) => d.id === active) ?? list[0];
+  return last ? show(last) : newDoc(sample);
+}
+
+const toTop = () => (view.scrollDOM.scrollTop = 0);
+start()
+  .catch(report('Could not load documents'))
+  .finally(() => {
+    // Start at the top (the desktop webview may restore a scroll position or scroll on focus)
+    toTop();
+    requestAnimationFrame(toTop);
+    window.addEventListener('load', toTop, { once: true });
+    document.body.dataset.ready = '';
+  });
 
 // Exchange rates
 loadRates().then((s) => {

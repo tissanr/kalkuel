@@ -1,67 +1,96 @@
 //! Kalkül desktop: a Tauri window around the `apps/web` build.
 
+mod docs;
+
+use docs::{Doc, Docs};
+use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Manager, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 
-/// The file given on the command line (`kalkuel-desktop file.md`).
+/// The file given on the command line (`kalkuel-desktop file.md`), as a document.
 #[tauri::command]
-fn launch_file() -> Option<String> {
-    std::env::args().nth(1)
+fn launch_file(docs: State<Docs>) -> Option<Doc> {
+    let arg = std::env::args().nth(1)?;
+    let cwd = std::env::current_dir().ok()?;
+    docs.allow(&cwd.join(arg)).ok()
 }
 
 #[tauri::command]
-fn read_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
+fn docs_list(docs: State<Docs>) -> Result<Vec<Doc>, String> {
+    docs.list()
 }
 
 #[tauri::command]
-fn write_file(path: String, text: String) -> Result<(), String> {
-    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
+fn docs_create(docs: State<Docs>, text: String) -> Result<Doc, String> {
+    docs.create(&text)
 }
 
-/// Native "Open…" dialog; returns the chosen path.
 #[tauri::command]
-async fn pick_open(app: AppHandle) -> Option<String> {
-    app.dialog()
+fn docs_read(docs: State<Docs>, id: String) -> Result<String, String> {
+    docs.read(&id)
+}
+
+#[tauri::command]
+fn docs_write(docs: State<Docs>, id: String, text: String) -> Result<Doc, String> {
+    docs.write(&id, &text)
+}
+
+#[tauri::command]
+fn docs_rename(docs: State<Docs>, id: String, name: String) -> Result<Doc, String> {
+    docs.rename(&id, &name)
+}
+
+#[tauri::command]
+fn docs_trash(docs: State<Docs>, id: String) -> Result<(), String> {
+    docs.trash(&id)
+}
+
+#[tauri::command]
+fn docs_state(docs: State<Docs>) -> serde_json::Value {
+    docs.state()
+}
+
+#[tauri::command]
+fn docs_save_state(docs: State<Docs>, state: serde_json::Value) -> Result<(), String> {
+    docs.save_state(state)
+}
+
+/// Native "Open…" dialog, starting in the documents folder; the chosen file becomes a document.
+#[tauri::command]
+async fn pick_open(app: AppHandle, docs: State<'_, Docs>) -> Result<Option<Doc>, String> {
+    let picked = app
+        .dialog()
         .file()
         .add_filter("Markdown", &["md", "markdown", "txt"])
+        .set_directory(docs.folder())
         .blocking_pick_file()
-        .map(|p| p.to_string())
+        .and_then(|p| p.into_path().ok());
+    picked.map(|p| docs.allow(&p)).transpose()
 }
 
-/// Native "Save as…" dialog; returns the chosen path.
+/// Native "Save as…" dialog; writes a copy of `text` there. Returns the chosen path.
 #[tauri::command]
-async fn pick_save(app: AppHandle, suggested_name: String) -> Option<String> {
-    app.dialog()
+async fn pick_save(
+    app: AppHandle,
+    suggested_name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    let Some(p) = app
+        .dialog()
         .file()
         .add_filter("Markdown", &["md", "markdown", "txt"])
         .set_file_name(suggested_name)
         .blocking_save_file()
-        .map(|p| p.to_string())
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    docs::safe_write(&p, &text).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(Some(p.to_string_lossy().into_owned()))
 }
 
-/// Native "unsaved changes" dialog; returns "save", "discard" or "cancel".
-#[tauri::command]
-async fn ask_unsaved(app: AppHandle, name: String) -> &'static str {
-    let answer = app
-        .dialog()
-        .message(format!("Do you want to save the changes to {name}?"))
-        .title("Kalkül")
-        .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "Save".into(),
-            "Don't Save".into(),
-            "Cancel".into(),
-        ))
-        .blocking_show_with_result();
-    match answer {
-        MessageDialogResult::Custom(l) if l == "Save" => "save",
-        MessageDialogResult::Custom(l) if l == "Don't Save" => "discard",
-        _ => "cancel",
-    }
-}
-
-/// The page keeps the window title up to date (`name.md – Kalkül`, `•` for unsaved changes).
+/// The page keeps the window title up to date (`name.md – Kalkül`).
 #[tauri::command]
 fn set_title(window: tauri::WebviewWindow, title: String) {
     let _ = window.set_title(&title);
@@ -107,12 +136,16 @@ fn exit_app(app: AppHandle) {
     app.exit(0);
 }
 
-/// Ask the page to open `path` (it checks for unsaved changes first) and bring the window forward.
-fn open_in_window(app: &AppHandle, path: &str) {
+/// Ask the page to show the file at `path` (it saves the current document first) and bring the
+/// window forward.
+fn open_in_window(app: &AppHandle, path: &Path) {
+    let Ok(doc) = app.state::<Docs>().allow(path) else {
+        return;
+    };
     if let Some(w) = app.get_webview_window("main") {
-        let path = serde_json::to_string(path).unwrap_or_default();
+        let doc = serde_json::to_string(&doc).unwrap_or_default();
         let _ = w.eval(format!(
-            "window.__kalkuelOpen && window.__kalkuelOpen({path})"
+            "window.__kalkuelOpen && window.__kalkuelOpen({doc})"
         ));
         let _ = w.unminimize();
         let _ = w.set_focus();
@@ -120,14 +153,21 @@ fn open_in_window(app: &AppHandle, path: &str) {
 }
 
 /// The file in a second start's arguments, relative to that start's working directory.
-fn file_arg(args: &[String], cwd: &str) -> Option<String> {
-    let arg = args.get(1)?;
-    Some(
-        std::path::Path::new(cwd)
-            .join(arg)
-            .to_string_lossy()
-            .into_owned(),
-    )
+fn file_arg(args: &[String], cwd: &str) -> Option<PathBuf> {
+    Some(Path::new(cwd).join(args.get(1)?))
+}
+
+/// The documents folder: `KALKUEL_DOCS_DIR`, else `Kalkül` in the user's documents folder.
+fn docs_folder(app: &AppHandle) -> PathBuf {
+    if let Some(dir) = std::env::var_os("KALKUEL_DOCS_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let documents = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir().map(|h| h.join("Documents")))
+        .unwrap_or_else(|_| PathBuf::from("Documents"));
+    documents.join("Kalkül")
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -142,13 +182,24 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let handle = app.handle();
+            let state_file = handle.path().app_data_dir()?.join("workspace.json");
+            app.manage(Docs::new(&docs_folder(handle), state_file)?);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             launch_file,
-            read_file,
-            write_file,
+            docs_list,
+            docs_create,
+            docs_read,
+            docs_write,
+            docs_rename,
+            docs_trash,
+            docs_state,
+            docs_save_state,
             pick_open,
             pick_save,
-            ask_unsaved,
             set_title,
             exit_app
         ])
@@ -157,7 +208,7 @@ pub fn run() {
             let id = event.id().0.as_str();
             if let Some(w) = app.get_webview_window("main") {
                 let js = if id == "quit" {
-                    // same path as closing the window: the page asks about unsaved changes
+                    // same path as closing the window: the page saves first
                     "window.__kalkuelClose ? window.__kalkuelClose() : window.__TAURI_INTERNALS__.invoke('exit_app')".to_string()
                 } else {
                     format!("window.__kalkuelMenu && window.__kalkuelMenu('{id}')")
@@ -166,7 +217,7 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
-            // the page decides (it may ask about unsaved changes) and then calls `exit_app`
+            // the page saves the document and then calls `exit_app`
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if let Some(w) = window.app_handle().get_webview_window(window.label()) {
@@ -184,7 +235,7 @@ pub fn run() {
             if let tauri::RunEvent::Opened { urls } = _event {
                 for url in urls {
                     if let Ok(p) = url.to_file_path() {
-                        open_in_window(_app, &p.to_string_lossy());
+                        open_in_window(_app, &p);
                     }
                 }
             }
