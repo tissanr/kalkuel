@@ -290,6 +290,9 @@ export function apply(s: Settings) {
     vars.result = `light-dark(color-mix(in oklab, ${a}, black 12%), color-mix(in oklab, ${a}, white 40%))`;
     vars['result-bg'] = 'color-mix(in oklab, var(--accent) 14%, var(--bg))';
   }
+  document.body.classList.toggle('hide-minimap', !s.minimap);
+  const tg = document.getElementById('tg-minimap') as HTMLInputElement | null;
+  if (tg) tg.checked = s.minimap;
   root.style.setProperty('--editor-font', FONTS[s.font].css);
   root.style.setProperty('--editor-size', `${s.size}px`);
   root.style.setProperty('--editor-line', SPACINGS[s.spacing].line);

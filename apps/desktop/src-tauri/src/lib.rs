@@ -213,6 +213,7 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("preview", "Preview", None)?)
         .item(&item("results", "Results", None)?)
+        .item(&item("minimap", "Minimap", None)?)
         .separator()
         .item(&item("appearance", "Appearance…", None)?)
         .item(
