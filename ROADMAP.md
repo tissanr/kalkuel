@@ -1,6 +1,6 @@
 # Roadmap: `kalkuel` on the command line and as a desktop app
 
-**Status: done** (all steps merged into `dev`, released from v2026.12.04, installable with Homebrew – see README). Next candidate: several documents like Numi (issue #48, still needs design decisions before it becomes a roadmap step).
+**Status: done** (all steps merged into `dev`, released in v2026.12.04, installable with Homebrew from v2026.12.04.2 – see README). Next candidate: several documents like Numi (issue #48, still needs design decisions before it becomes a roadmap step).
 
 When this roadmap started, Kalkül only ran in the browser: saving worked fully only in Chrome, and there was no way to calculate from a terminal.
 
