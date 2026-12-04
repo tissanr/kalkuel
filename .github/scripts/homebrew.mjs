@@ -2,21 +2,21 @@
 //   node .github/scripts/homebrew.mjs tap <tag> <cli-sha256> <dmg-sha256> <tap-dir>
 //     writes <tap-dir>/Formula/kalkuel.rb (CLI) and <tap-dir>/Casks/kalkuel.rb (desktop app)
 //   node .github/scripts/homebrew.mjs version <tag>
-//     prints the version for the app and CLI builds (semver: v2026.12.04 → 2026.12.4)
+//     prints the version for the app and CLI builds (semver: v1.0.0 → 1.0.0, v2026.12.04 → 2026.12.4)
 // Release assets (see release.yml): kalkuel-<version>.tar.gz and Kalkuel-<version>-universal.dmg.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const REPO = 'tissanr/kalkuel';
 
-/** v2026.12.04 → 2026.12.04 (also v2026.12.04.2). */
+/** The tag without `v`: v1.0.0 → 1.0.0, v2026.12.04 → 2026.12.04 (also v2026.12.04.2). */
 export function brewVersion(tag) {
-  const m = /^v(\d{4}\.\d{2}\.\d{2}(?:\.\d+)?)$/.exec(tag);
+  const m = /^v(\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}(?:\.\d+)?)$/.exec(tag);
   if (!m) throw new Error(`not a release tag: ${tag}`);
   return m[1];
 }
 
-/** Semver for Tauri and package.json: v2026.12.04 → 2026.12.4, v2026.12.04.2 → 2026.12.4-2. */
+/** Semver for Tauri and package.json: v1.0.0 → 1.0.0, v2026.12.04 → 2026.12.4, v2026.12.04.2 → 2026.12.4-2. */
 export function appVersion(tag) {
   const [y, m, d, n] = brewVersion(tag).split('.').map(Number);
   return `${y}.${m}.${d}${n ? `-${n}` : ''}`;

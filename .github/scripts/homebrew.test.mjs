@@ -8,8 +8,11 @@ const B = 'b'.repeat(64);
 test('version from the release tag', () => {
   assert.equal(brewVersion('v2026.12.04'), '2026.12.04');
   assert.equal(brewVersion('v2026.12.04.2'), '2026.12.04.2');
+  assert.equal(brewVersion('v1.0.0'), '1.0.0');
+  assert.equal(brewVersion('v1.12.3'), '1.12.3');
   assert.throws(() => brewVersion('2026.12.04'));
   assert.throws(() => brewVersion('v1.0'));
+  assert.throws(() => brewVersion('v1'));
 });
 
 test('formula points at the CLI tarball of the release', () => {
@@ -36,4 +39,5 @@ test('rejects a broken checksum', () => {
 test('semver for the app and CLI builds', () => {
   assert.equal(appVersion('v2026.12.04'), '2026.12.4');
   assert.equal(appVersion('v2026.01.09.2'), '2026.1.9-2');
+  assert.equal(appVersion('v1.0.0'), '1.0.0');
 });

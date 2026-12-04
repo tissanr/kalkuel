@@ -150,7 +150,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - macOS: no separate title bar; the traffic lights sit inside the toolbar, vertically centred, left of the logo. The empty parts of the toolbar move the window. The browser version is unchanged.
 - The app starts at the top of the document, with the same fonts as the web version (JetBrains Mono for code).
 - Content Security Policy: only the app's own resources, plus `https://api.frankfurter.dev` for exchange rates.
-- **Distribution:** every release attaches a universal macOS `.dmg` (Apple Silicon + Intel) and the CLI (`kalkuel-<version>.tar.gz`), and updates the Homebrew tap `tissanr/tap` (repo `tissanr/homebrew-tap`, shared with other tools): `brew install --cask tissanr/tap/kalkuel` (app), `brew install tissanr/tap/kalkuel` (CLI, needs Node). App and CLI carry the release version (`v2026.12.04` → `2026.12.4`). The app is only ad-hoc signed, not with an Apple Developer ID: macOS asks once before the first start ("Open Anyway").
+- **Distribution:** every release attaches a universal macOS `.dmg` (Apple Silicon + Intel) and the CLI (`kalkuel-<version>.tar.gz`), and updates the Homebrew tap `tissanr/tap` (repo `tissanr/homebrew-tap`, shared with other tools): `brew install --cask tissanr/tap/kalkuel` (app), `brew install tissanr/tap/kalkuel` (CLI, needs Node). App and CLI carry the release version (`v1.0.0` → `1.0.0`; date versions like `v2026.12.04` → `2026.12.4`). The app is only ad-hoc signed, not with an Apple Developer ID: macOS asks once before the first start ("Open Anyway").
 
 ---
 
