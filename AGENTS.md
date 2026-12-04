@@ -7,15 +7,17 @@ See README.md, SPEC.md (behavior), ROADMAP.md (current work), CHANGELOG.md (what
 - Values are `Decimal` (`num.ts`), never JS floats.
 - Behavior changes need a test and a SPEC.md update.
 - PRs go into `dev`, not `main`.
+- Workflow files (`.github/workflows`) are changed by hand, in their own PR. Changes to `roadmap.yml` take effect only after the next release to `main` (see ROADMAP.md).
 
 ## Visual check (every UI change, every agent)
 
-Tests that pass do not prove the UI looks right. For every change that can affect what the app looks like (`apps/web`, CSS, editor decorations, later the desktop app):
+Tests that pass do not prove the UI looks right. For every change that can affect what the app looks like (`apps/web`, CSS, editor decorations, the desktop app):
 
 1. Run `npm run test:e2e`. It writes screenshots of the main views to `apps/web/shots/` (light, dark, without Live Preview, a `calc` block with the cursor outside and inside).
 2. **Open and look at those images yourself** before you push. If your change shows something the views don't cover, add a view to `apps/web/e2e/visual.spec.ts`.
 3. Check what the user would see, not just that nothing crashed: hidden/visible Markdown syntax, alignment of the result column, both themes.
 4. Write down what you looked at in the PR description (e.g. "Looked at: fences, sample-light, sample-dark").
+5. **Desktop app:** the pipeline runs on Linux and cannot see the macOS window (title bar, traffic lights, fonts). For macOS-only looks, use the web view `desktop-mac` in `visual.spec.ts` and say in the PR that it still needs a look on a Mac. On a Mac: `npm run desktop:build -- --no-bundle`, start `apps/desktop/src-tauri/target/release/kalkuel-desktop`, and take a screenshot of the window.
 
 How it is tested automatically:
 - **How the editor shows Markdown:** `apps/web/e2e/markdown.spec.ts`. It checks which syntax is hidden or shown depending on where the cursor is. If your change alters what is shown, add a test there.

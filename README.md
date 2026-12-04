@@ -1,12 +1,26 @@
 # Kalkül
 
-A Markdown editor that calculates – notes and calculations in one document, inspired by Numi. Prototype. Specification: [SPEC.md](SPEC.md). Next up: [ROADMAP.md](ROADMAP.md). What was built when, and in which release: [CHANGELOG.md](CHANGELOG.md).
+A Markdown editor that calculates – notes and calculations in one document, inspired by Numi. Runs in the browser, as a macOS app and on the command line (`kalkuel`). Early version.
+
+Behaviour: [SPEC.md](SPEC.md). How the app and CLI were built, step by step: [ROADMAP.md](ROADMAP.md). What was built when, and in which release: [CHANGELOG.md](CHANGELOG.md). Rules for everyone working on the code (people and agents): [AGENTS.md](AGENTS.md).
+
+## Install (macOS, Homebrew)
+
+```bash
+brew install --cask tissanr/kalkuel/kalkuel   # the app (Kalkül.app)
+brew install tissanr/kalkuel/kalkuel          # the `kalkuel` command (needs Node, Homebrew installs it)
+```
+
+The app is not signed with an Apple Developer ID yet, so macOS refuses the first start. Allow it once in System Settings → Privacy & Security → "Open Anyway". Every release updates the tap ([tissanr/homebrew-kalkuel](https://github.com/tissanr/homebrew-kalkuel)); `brew upgrade` gets it.
+
+## Development
 
 ```bash
 npm install
 npm run dev        # editor at http://localhost:5173
 npm test           # engine tests
 npm run test:e2e   # browser tests (Playwright); also writes screenshots to apps/web/shots/
+npm run test:desktop  # desktop app tests (Linux with tauri-driver; skipped elsewhere)
 npm run ci         # typecheck + all tests, same as GitHub CI
 npm run build      # production build to apps/web/dist
 ```
@@ -15,31 +29,42 @@ npm run build      # production build to apps/web/dist
 
 - `packages/engine` – calculation engine without UI (lexer, parser, units, currencies, Markdown line detection)
 - `apps/web` – editor (Vite + CodeMirror 6) with live preview, result column, autocompletion, light/dark theme
-
 - `apps/cli` – the `kalkuel` command (see below)
 - `apps/desktop` – the desktop app: Tauri 2 around the `apps/web` build (see below)
 
 ## Command line
 
+Install with Homebrew (above), or from the repo: `npm run build -w @kalkuel/cli && npm link -w @kalkuel/cli`.
+
 ```bash
-npm run build -w @kalkuel/cli      # builds apps/cli/dist/kalkuel.mjs
 kalkuel '19.99 € * 3'              # → €59.97
 kalkuel budget.md                  # prints the document with results after each line (" → ")
 cat notes.md | kalkuel --json      # results as JSON
+kalkuel                            # interactive: one line in, one result out (:clear, :quit)
+kalkuel open budget.md             # opens the file in the desktop app
 ```
 
-Options: `--json`, `--locale en|de`, `--offline` (no effect yet), `--help`, `--version`. Exit codes: 0 ok, 1 calculation error (expression), 2 usage error or missing file. See SPEC.md, "Command line".
+Options: `--json`, `--locale en|de`, `--offline` (no fetching; cached or built-in exchange rates), `--repl`, `--help`, `--version`. Exchange rates are fetched only when the input has a currency, and cached for the day. Exit codes: 0 ok, 1 calculation error (expression), 2 usage error or missing file. See SPEC.md, "Command line".
 
 ## Desktop app
 
-Needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux: WebKitGTK 4.1).
+The web editor in its own window (Tauri 2): native Open/Save dialogs and menu, ⌘S saves back to the file, `.md` files open with a double-click or "Open with" in the running window, and it asks before unsaved text is replaced. On macOS the window has no separate title bar. Install it with Homebrew (above), or build it yourself.
+
+Building needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux: WebKitGTK 4.1).
 
 ```bash
 npm run desktop:dev                   # app window with the Vite dev server (hot reload)
 npm run desktop:build                 # release bundle in apps/desktop/src-tauri/target/release/bundle
 npm run desktop:build -- --no-bundle  # only the binary (kalkuel-desktop); extra arguments go to `tauri build`
 npm run desktop:check                 # cargo fmt --check, clippy, cargo test (part of npm run ci)
+npm run test:desktop                  # runs the real app via tauri-driver (Linux only, part of npm run ci)
 ```
+
+## How work gets done
+
+- Features come from GitHub issues labelled `roadmap`. A pipeline (`.github/workflows/roadmap.yml`, Claude Code in GitHub Actions) works through them one by one and merges into `dev` when `npm run ci` is green.
+- Changes to workflows and CI are made by hand, in their own PR into `dev`.
+- Releases: every Monday (or by hand) a release PR `dev` → `main` collects the changelog. Merging it creates the GitHub release `vYYYY.MM.DD` with the macOS app and the CLI attached, and updates the Homebrew tap.
 
 ## What gets calculated
 

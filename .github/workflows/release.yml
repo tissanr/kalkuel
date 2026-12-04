@@ -7,8 +7,12 @@ name: Release
 #   Before that it moves the entries in changelog.d/ into a new CHANGELOG.md section on dev
 #   (version `vYYYY.MM.DD`); that section is the PR description and the release notes.
 # - after the merge, a GitHub release with that version is created.
-# - once apps/desktop exists, the macOS app is built (`npm run desktop:build`) and its .dmg
-#   attached to that release.
+# - the macOS app (universal .dmg, ad-hoc signed) and the CLI (kalkuel.mjs as .tar.gz) are
+#   built with the release version and attached to that release.
+# - then the Homebrew tap (tissanr/homebrew-kalkuel) gets the new formula and cask:
+#   `brew install tissanr/kalkuel/kalkuel` (CLI), `brew install --cask tissanr/kalkuel/kalkuel` (app).
+#   Only the last job sees the tap token (secret HOMEBREW_TAP_TOKEN, fine-grained, contents:
+#   write on the tap repo only); it runs no code from this repo. Without the secret it is skipped.
 
 on:
   schedule:
@@ -115,30 +119,118 @@ jobs:
     needs: publish
     runs-on: macos-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
-      - id: has
-        run: |
-          if [ -f apps/desktop/src-tauri/Cargo.toml ]; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo "No desktop app yet."; fi
       - uses: actions/setup-node@v5
-        if: steps.has.outputs.on
         with:
           node-version: 24
           cache: npm
-      - name: Build the macOS app (unsigned, Apple Silicon + Intel)
-        if: steps.has.outputs.on
+      - name: Build the macOS app (ad-hoc signed, Apple Silicon + Intel)
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           npm ci
-          npm run desktop:build -- --target universal-apple-darwin
+          V=$(node .github/scripts/homebrew.mjs version "$TAG")
+          npm run desktop:build -- --target universal-apple-darwin --config "{\"version\":\"$V\"}"
       - name: Attach the .dmg to the release
-        if: steps.has.outputs.on
         run: |
           shopt -s nullglob
           DMG=(apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
-          if [ ${#DMG[@]} -eq 0 ]; then echo "::error::No .dmg found"; exit 1; fi
-          gh release upload "${{ needs.publish.outputs.tag }}" "${DMG[@]}" -R "${{ github.repository }}"
+          if [ ${#DMG[@]} -ne 1 ]; then echo "::error::expected one .dmg, found ${#DMG[@]}"; exit 1; fi
+          # ASCII name: the cask and the download URL rely on it (see .github/scripts/homebrew.mjs)
+          OUT="$RUNNER_TEMP/Kalkuel-${TAG#v}-universal.dmg"
+          cp "${DMG[0]}" "$OUT"
+          gh release upload "$TAG" "$OUT" -R "${{ github.repository }}"
+
+  cli:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the CLI with the release version
+        run: |
+          npm ci
+          npm pkg set version="$(node .github/scripts/homebrew.mjs version "$TAG")" -w @kalkuel/cli
+          npm run build -w @kalkuel/cli
+          node apps/cli/dist/kalkuel.mjs --version
+          test "$(node apps/cli/dist/kalkuel.mjs '19.99 € * 3')" = '€59.97'
+      - name: Attach kalkuel-<version>.tar.gz to the release
+        run: |
+          OUT="$RUNNER_TEMP/kalkuel-${TAG#v}.tar.gz"
+          tar -czf "$OUT" -C apps/cli/dist kalkuel.mjs
+          gh release upload "$TAG" "$OUT" -R "${{ github.repository }}"
+
+  # Writes Formula/kalkuel.rb and Casks/kalkuel.rb from the uploaded assets. No tap token here.
+  tap-files:
+    needs: [publish, desktop, cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - name: Formula and cask for this release
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          mkdir -p "$RUNNER_TEMP/assets"
+          gh release download "$TAG" -R "${{ github.repository }}" -D "$RUNNER_TEMP/assets" \
+            -p "kalkuel-$V.tar.gz" -p "Kalkuel-$V-universal.dmg"
+          CLI=$(sha256sum "$RUNNER_TEMP/assets/kalkuel-$V.tar.gz" | cut -d' ' -f1)
+          DMG=$(sha256sum "$RUNNER_TEMP/assets/Kalkuel-$V-universal.dmg" | cut -d' ' -f1)
+          node .github/scripts/homebrew.mjs tap "$TAG" "$CLI" "$DMG" "$RUNNER_TEMP/tap"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: tap
+          path: ${{ runner.temp }}/tap
+
+  # Only this job sees HOMEBREW_TAP_TOKEN. It checks out nothing from this repo and runs no code from it.
+  tap-push:
+    needs: [publish, tap-files]
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: tap
+          path: files
+      - name: Push to tissanr/homebrew-kalkuel
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then echo "::notice::HOMEBREW_TAP_TOKEN is not set, Homebrew tap not updated."; exit 0; fi
+          git clone -q "https://x-access-token:${TAP_TOKEN}@github.com/tissanr/homebrew-kalkuel.git" tap
+          mkdir -p tap/Formula tap/Casks
+          cp files/Formula/kalkuel.rb tap/Formula/kalkuel.rb
+          cp files/Casks/kalkuel.rb tap/Casks/kalkuel.rb
+          cd tap
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/kalkuel.rb Casks/kalkuel.rb
+          if git diff --cached --quiet; then echo "Tap already up to date."; exit 0; fi
+          git commit -q -m "kalkuel ${TAG#v}"
+          git push -q origin HEAD
