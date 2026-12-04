@@ -105,9 +105,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
         b.build(app)
     };
-    // Save / Open / Save as are not given accelerators: the page already handles ⌘/Ctrl+S, +O, +⇧S
+    // No accelerators: the page already handles ⌘/Ctrl+S, +O, +⇧S, +T, +W, +⇧T
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item("new", "New", None)?)
+        .item(&item("new", "New Tab", None)?)
+        .item(&item("close_tab", "Close Tab", None)?)
+        .item(&item("reopen_tab", "Reopen Closed Tab", None)?)
+        .separator()
         .item(&item("open", "Open…", None)?)
         .item(&item("save", "Save", None)?)
         .item(&item("save_as", "Save as…", None)?)

@@ -4,7 +4,7 @@
 //   change with the "Update screenshots" workflow (Actions → Run workflow on your branch).
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openDoc } from './helpers';
+import { newTab, openDoc } from './helpers';
 
 const SAMPLE = readFileSync(new URL('../src/sample.md', import.meta.url), 'utf8');
 const FENCES = '# Fences\n\nSome prose.\n\n```calc\nrent = 1250 €\nrent * 12\n```\n\nMore prose.\n';
@@ -40,6 +40,43 @@ test('desktop on macOS: toolbar leaves room for the traffic lights', async ({ pa
   await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: 'shots/desktop-mac.png', clip: { x: 0, y: 0, width: 1100, height: 120 }, animations: 'disabled', caret: 'hide' });
+  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('96px');
+});
+
+/** Three documents in three tabs, the middle one active. */
+async function withTabs(page: Page, settings: Record<string, string>, count = 3) {
+  await openDoc(page, '# Einkauf\nmilk = 2 €', settings);
+  for (let i = 1; i < count; i++) {
+    await newTab(page);
+    await page.keyboard.type(i === 1 ? '# Reise nach Rom' : `# Notizen ${i}`);
+    await expect(page.locator('.tab.active .tab-name')).toHaveText(i === 1 ? 'Reise nach Rom' : `Notizen ${i}`);
+  }
+  await page.keyboard.press('Control+2');
+  await expect(page.locator('#filename')).toHaveText('Reise nach Rom.md');
+  await page.locator('.cm-line').first().click();
+}
+
+test('tabs, light', async ({ page }) => {
+  await withTabs(page, LIGHT);
+  await shot(page, 'tabs-light');
+});
+
+test('tabs, dark', async ({ page }) => {
+  await withTabs(page, { 'kalkuel:theme': 'dark' });
+  await shot(page, 'tabs-dark');
+});
+
+test('tabs, many (the bar scrolls)', async ({ page }) => {
+  await withTabs(page, LIGHT, 14);
+  await shot(page, 'tabs-many');
+});
+
+// Look at the image only: the tab bar sits below the toolbar row that holds the traffic lights.
+test('tabs, desktop on macOS', async ({ page }) => {
+  await withTabs(page, LIGHT);
+  await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/tabs-desktop-mac.png', clip: { x: 0, y: 0, width: 1100, height: 160 }, animations: 'disabled', caret: 'hide' });
   expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('96px');
 });
 
