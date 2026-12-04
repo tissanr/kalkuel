@@ -180,6 +180,40 @@ const fileTests = {
     assert.deepEqual(files(docs), []);
     assert.equal(await b.getTitle(), 'launch.md – Kalkül');
   },
+  async 'double-click on the tab name renames the file on disk'(b, file) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', { timeoutMsg: 'file not opened' });
+    await (await b.$('.tab.active .tab-name')).doubleClick();
+    await (await b.$('.tab-rename')).waitForExist({ timeoutMsg: 'no rename field' });
+    await b.keys('renamed'); // the name is selected: typing replaces it (WebDriver's clear would blur the field)
+    await b.keys('');
+    const renamed = join(dirname(file), 'renamed.md');
+    await b.waitUntil(() => existsSync(renamed), { timeoutMsg: `not renamed: ${files(dirname(file))}` });
+    assert.ok(!existsSync(file), 'launch.md still there');
+    assert.equal(readFileSync(renamed, 'utf8'), '19.99 € * 3\n');
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'renamed.md');
+    // and further edits go to the new name, which is no longer derived from a heading
+    await append(b, '\n# Heading\nr = 1');
+    await b.waitUntil(() => readFileSync(renamed, 'utf8').includes('r = 1'), { timeoutMsg: 'edit not written to renamed.md' });
+    assert.deepEqual(files(dirname(file)), ['renamed.md']);
+  },
+  async 'a file changed on disk is reloaded when the tab has no edits'(b, file) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', { timeoutMsg: 'file not opened' });
+    await b.pause(1100); // a modification time that differs from the first one
+    writeFileSync(file, '6 * 7\n');
+    await b.execute(() => window.dispatchEvent(new Event('focus')));
+    await b.waitUntil(async () => (await b.$('.cm-calc-result').getProperty('textContent')) === '42', { timeoutMsg: 'changed file not reloaded' });
+  },
+  async 'both changed: Kalkül writes its text next to the file and opens it'(b, file) {
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', { timeoutMsg: 'file not opened' });
+    await append(b, '\nmine = 1');
+    writeFileSync(file, 'theirs\n'); // before the autosave
+    const copy = join(dirname(file), 'launch (Kalkül).md');
+    await b.waitUntil(() => existsSync(copy), { timeoutMsg: `no conflict file: ${files(dirname(file))}` });
+    assert.equal(readFileSync(file, 'utf8'), 'theirs\n');
+    assert.ok(readFileSync(copy, 'utf8').includes('mine = 1'));
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch (Kalkül).md', { timeoutMsg: 'copy not shown' });
+    assert.ok((await b.$('#notice').getText()).includes('launch.md'), 'no notice');
+  },
   async 'a second start with another file opens it in the running window'(b, file, env) {
     await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', {
       timeoutMsg: 'first file not opened',

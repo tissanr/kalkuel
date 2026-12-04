@@ -16,7 +16,7 @@ The app is not signed with an Apple Developer ID yet, so macOS refuses the first
 
 ## Where documents live
 
-Every document saves itself as you type, there is no Save to forget. In the app each document is a plain `.md` file in `~/Documents/Kalkül/`, named after its first heading (`Einkauf.md`), so you can use the folder with Finder, Git or iCloud; files opened from elsewhere are saved at their own place. In the browser the documents are kept in the browser's storage (IndexedDB). Save as… (⌘⇧S) writes a copy anywhere.
+Every document saves itself as you type, there is no Save to forget. In the app each document is a plain `.md` file in `~/Documents/Kalkül/`, named after its first heading (`Einkauf.md`), so you can use the folder with Finder, Git or iCloud; files opened from elsewhere are saved at their own place (File → Open Recent brings them back; File → Choose Documents Folder… moves the folder; double-click a tab to rename it, right-click for Move to Trash). In the browser the documents are kept in the browser's storage (IndexedDB). Save as… (⌘⇧S) writes a copy anywhere.
 
 ## Development
 

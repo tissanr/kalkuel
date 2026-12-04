@@ -2,7 +2,7 @@
 
 mod docs;
 
-use docs::{Doc, Docs};
+use docs::{Doc, Docs, Written};
 use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -32,8 +32,50 @@ fn docs_read(docs: State<Docs>, id: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn docs_write(docs: State<Docs>, id: String, text: String) -> Result<Doc, String> {
-    docs.write(&id, &text)
+fn docs_write(
+    docs: State<Docs>,
+    id: String,
+    text: String,
+    base: Option<u64>,
+) -> Result<Written, String> {
+    docs.write_checked(&id, &text, base)
+}
+
+#[tauri::command]
+fn docs_stat(docs: State<Docs>, id: String) -> Result<Doc, String> {
+    docs.stat(&id)
+}
+
+#[tauri::command]
+fn docs_discard(docs: State<Docs>, id: String) -> Result<(), String> {
+    docs.discard(&id)
+}
+
+/// Opens a file from the recent list or the saved tabs again.
+#[tauri::command]
+fn docs_reopen(docs: State<Docs>, id: String) -> Result<Doc, String> {
+    docs.reopen(&id)
+}
+
+/// Native folder dialog: the new documents folder (null if cancelled).
+#[tauri::command]
+async fn pick_folder(app: AppHandle, docs: State<'_, Docs>) -> Result<Option<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_directory(docs.folder())
+        .blocking_pick_folder()
+        .and_then(|p| p.into_path().ok());
+    let Some(p) = picked else { return Ok(None) };
+    Ok(Some(docs.set_folder(&p)?.to_string_lossy().into_owned()))
+}
+
+/// The page tells the names of the recent documents: File → Open Recent shows them.
+#[tauri::command]
+fn set_recent_menu(app: AppHandle, names: Vec<String>) -> Result<(), String> {
+    let menu = build_menu(&app, &names).map_err(|e| e.to_string())?;
+    app.set_menu(menu).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -97,7 +139,7 @@ fn set_title(window: tauri::WebviewWindow, title: String) {
 }
 
 /// File / Edit / View. File and View items are handled by the page (same functions as the toolbar).
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accel: Option<&str>| {
         let mut b = MenuItemBuilder::with_id(id, text);
         if let Some(a) = accel {
@@ -106,14 +148,23 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         b.build(app)
     };
     // No accelerators: the page already handles ⌘/Ctrl+S, +O, +⇧S, +T, +W, +⇧T
+    let mut open_recent = SubmenuBuilder::new(app, "Open Recent");
+    for (i, name) in recent.iter().enumerate() {
+        open_recent = open_recent.item(&item(&format!("recent:{i}"), name, None)?);
+    }
+    let open_recent = open_recent.build()?;
+    open_recent.set_enabled(!recent.is_empty())?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item("new", "New Tab", None)?)
         .item(&item("close_tab", "Close Tab", None)?)
         .item(&item("reopen_tab", "Reopen Closed Tab", None)?)
         .separator()
         .item(&item("open", "Open…", None)?)
+        .item(&open_recent)
         .item(&item("save", "Save", None)?)
         .item(&item("save_as", "Save as…", None)?)
+        .separator()
+        .item(&item("choose_folder", "Choose Documents Folder…", None)?)
         .separator()
         .item(&item("quit", "Quit", None)?)
         .build()?;
@@ -188,7 +239,8 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             let state_file = handle.path().app_data_dir()?.join("workspace.json");
-            app.manage(Docs::new(&docs_folder(handle), state_file)?);
+            let forced = std::env::var_os("KALKUEL_DOCS_DIR").is_some_and(|d| !d.is_empty());
+            app.manage(Docs::open(&docs_folder(handle), state_file, forced)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -199,6 +251,11 @@ pub fn run() {
             docs_write,
             docs_rename,
             docs_trash,
+            docs_stat,
+            docs_discard,
+            docs_reopen,
+            pick_folder,
+            set_recent_menu,
             docs_state,
             docs_save_state,
             pick_open,
@@ -206,7 +263,7 @@ pub fn run() {
             set_title,
             exit_app
         ])
-        .menu(build_menu)
+        .menu(|app| build_menu(app, &[]))
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
             if let Some(w) = app.get_webview_window("main") {

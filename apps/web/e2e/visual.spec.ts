@@ -80,6 +80,26 @@ test('tabs, desktop on macOS', async ({ page }) => {
   expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('96px');
 });
 
+// The Open Recent menu, the tab context menu and a tab being renamed.
+test('recent menu, light', async ({ page }) => {
+  await withTabs(page, LIGHT);
+  await page.locator('#btn-recent').click();
+  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await shot(page, 'recent-light');
+  await page.keyboard.press('Escape');
+});
+
+test('tab context menu and rename, dark', async ({ page }) => {
+  await withTabs(page, { 'kalkuel:theme': 'dark' });
+  await page.locator('.tab', { hasText: 'Einkauf' }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await shot(page, 'tab-menu-dark');
+  await page.keyboard.press('Escape');
+  await page.locator('.tab.active .tab-name').dblclick();
+  await expect(page.locator('.tab-rename')).toBeFocused();
+  await shot(page, 'tab-rename-dark');
+});
+
 test('calc block, cursor outside and inside', async ({ page }) => {
   await openDoc(page, FENCES, LIGHT);
   await page.locator('.cm-line', { hasText: 'More prose' }).click();

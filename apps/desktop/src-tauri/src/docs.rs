@@ -26,11 +26,23 @@ struct Workspace {
     pinned: Vec<String>,
     #[serde(default)]
     ui: serde_json::Value,
+    /// The documents folder chosen by the user (File → Choose Documents Folder…).
+    #[serde(default)]
+    folder: Option<String>,
+}
+
+/// The result of a write: the document, and whether the file had been changed by someone else
+/// (then the text went to a new `<name> (Kalkül).md` next to it, and `doc` is that file).
+#[derive(Serialize, Debug)]
+pub struct Written {
+    #[serde(flatten)]
+    pub doc: Doc,
+    pub conflict: bool,
 }
 
 pub struct Docs {
     /// The documents folder (canonical).
-    folder: PathBuf,
+    folder: Mutex<PathBuf>,
     /// `workspace.json` in the app data dir.
     state_file: PathBuf,
     /// Files the user opened from elsewhere (dialog, launch argument, second start, "Open with").
@@ -172,6 +184,17 @@ pub fn safe_write(path: &Path, text: &str) -> io::Result<()> {
     result
 }
 
+/// `dir/<stem> (Kalkül).md` (numbered if taken): where Kalkül's text goes when a file was changed
+/// on disk and in Kalkül at the same time.
+pub fn conflict_path(p: &Path) -> PathBuf {
+    let dir = p.parent().unwrap_or(Path::new("."));
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    unique_path(dir, &format!("{stem} (Kalkül)"), None)
+}
+
 /// An absolute path with its folder resolved (the file itself may not exist yet).
 fn normalize(p: &Path) -> Option<PathBuf> {
     if !p.is_absolute() {
@@ -197,27 +220,55 @@ fn err(p: &Path, e: impl std::fmt::Display) -> String {
 
 impl Docs {
     /// Opens the store; creates the documents folder if needed.
+    #[cfg(test)]
     pub fn new(folder: &Path, state_file: PathBuf) -> io::Result<Docs> {
-        fs::create_dir_all(folder)?;
-        let workspace = fs::read_to_string(&state_file)
+        Docs::open(folder, state_file, false)
+    }
+
+    /// Like `new`; the folder chosen by the user (in the workspace state) wins over `folder`
+    /// unless `forced` (`KALKUEL_DOCS_DIR`).
+    pub fn open(folder: &Path, state_file: PathBuf, forced: bool) -> io::Result<Docs> {
+        let workspace: Workspace = fs::read_to_string(&state_file)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        let chosen = workspace
+            .folder
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|c| !forced && c.is_dir());
+        let folder = chosen.as_deref().unwrap_or(folder);
+        fs::create_dir_all(folder)?;
         Ok(Docs {
-            folder: folder.canonicalize()?,
+            folder: Mutex::new(folder.canonicalize()?),
             state_file,
             opened: Mutex::new(HashSet::new()),
             workspace: Mutex::new(workspace),
         })
     }
 
-    pub fn folder(&self) -> &Path {
-        &self.folder
+    pub fn folder(&self) -> PathBuf {
+        self.folder.lock().unwrap().clone()
+    }
+
+    /// Use another documents folder. Documents of the old one stay usable (open tabs).
+    pub fn set_folder(&self, new: &Path) -> Result<PathBuf, String> {
+        let new = new.canonicalize().map_err(|e| err(new, e))?;
+        if !new.is_dir() {
+            return Err(err(&new, "not a folder"));
+        }
+        for d in self.list()? {
+            self.opened.lock().unwrap().insert(PathBuf::from(d.id));
+        }
+        *self.folder.lock().unwrap() = new.clone();
+        self.workspace.lock().unwrap().folder = Some(new.to_string_lossy().into_owned());
+        self.save_workspace()?;
+        Ok(new)
     }
 
     /// A document directly inside the documents folder.
     fn in_folder(&self, p: &Path) -> bool {
-        p.parent() == Some(self.folder.as_path())
+        p.parent() == Some(self.folder().as_path())
             && p.extension().is_some_and(|e| e == "md")
             && !p
                 .file_name()
@@ -265,7 +316,8 @@ impl Docs {
     }
 
     pub fn list(&self) -> Result<Vec<Doc>, String> {
-        let entries = fs::read_dir(&self.folder).map_err(|e| err(&self.folder, e))?;
+        let folder = self.folder();
+        let entries = fs::read_dir(&folder).map_err(|e| err(&folder, e))?;
         let mut docs: Vec<Doc> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path())
@@ -277,7 +329,7 @@ impl Docs {
     }
 
     pub fn create(&self, text: &str) -> Result<Doc, String> {
-        let p = unique_path(&self.folder, &derive_name(text), None);
+        let p = unique_path(&self.folder(), &derive_name(text), None);
         safe_write(&p, text).map_err(|e| err(&p, e))?;
         Ok(self.doc(&p))
     }
@@ -295,7 +347,7 @@ impl Docs {
         if !self.in_folder(&p) || self.pinned(&p) {
             return Ok(self.doc(&p));
         }
-        let target = unique_path(&self.folder, &derive_name(text), Some(&p));
+        let target = unique_path(&self.folder(), &derive_name(text), Some(&p));
         if target != p {
             fs::rename(&p, &target).map_err(|e| err(&p, e))?;
             return Ok(self.doc(&target));
@@ -326,16 +378,82 @@ impl Docs {
         Ok(self.doc(&target))
     }
 
-    /// Removes a document from the documents folder (files from elsewhere are never deleted).
-    pub fn trash(&self, id: &str) -> Result<(), String> {
+    /// Deletes an empty document of the documents folder for good (its tab was closed unused).
+    pub fn discard(&self, id: &str) -> Result<(), String> {
         let p = self.check(id)?;
-        if !self.in_folder(&p) {
+        let empty = fs::metadata(&p).is_ok_and(|m| m.len() == 0);
+        if !self.in_folder(&p) || !empty {
             return Err(err(
                 &p,
-                "only documents in the documents folder can be removed",
+                "only an empty document of the folder can be discarded",
             ));
         }
         fs::remove_file(&p).map_err(|e| err(&p, e))
+    }
+
+    /// Moves a document (also one from elsewhere) to the system trash.
+    pub fn trash(&self, id: &str) -> Result<(), String> {
+        let p = self.check(id)?;
+        trash::delete(&p).map_err(|e| err(&p, e))?;
+        self.workspace
+            .lock()
+            .unwrap()
+            .pinned
+            .retain(|x| *x != p.to_string_lossy());
+        self.opened.lock().unwrap().remove(&p);
+        Ok(())
+    }
+
+    /// The document's current state on disk (name, modification time).
+    pub fn stat(&self, id: &str) -> Result<Doc, String> {
+        let p = self.check(id)?;
+        fs::metadata(&p).map_err(|e| err(&p, e))?;
+        Ok(self.doc(&p))
+    }
+
+    /// Like `write`. `base` is the modification time Kalkül last saw: if the file has another one,
+    /// someone else changed it; Kalkül's text is then kept in `<name> (Kalkül).md` next to it.
+    pub fn write_checked(
+        &self,
+        id: &str,
+        text: &str,
+        base: Option<u64>,
+    ) -> Result<Written, String> {
+        let p = self.check(id)?;
+        let theirs = fs::metadata(&p).is_ok() && base.is_some_and(|b| b != modified(&p));
+        if !theirs {
+            return Ok(Written {
+                doc: self.write(id, text)?,
+                conflict: false,
+            });
+        }
+        let c = conflict_path(&p);
+        safe_write(&c, text).map_err(|e| err(&c, e))?;
+        let doc = self.allow(&c)?;
+        Ok(Written {
+            doc,
+            conflict: true,
+        })
+    }
+
+    /// A file from the recent list or the open tabs (the page's saved state), opened again.
+    pub fn reopen(&self, id: &str) -> Result<Doc, String> {
+        let known = {
+            let ws = self.workspace.lock().unwrap();
+            ["recent", "tabs"].iter().any(|k| {
+                ws.ui[k]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| x == id))
+            })
+        };
+        if !known && self.check(id).is_err() {
+            return Err(err(Path::new(id), "not a recent file"));
+        }
+        let doc = self.allow(Path::new(id))?;
+        if !Path::new(&doc.id).is_file() {
+            return Err(err(Path::new(id), "missing"));
+        }
+        Ok(doc)
     }
 
     pub fn state(&self) -> serde_json::Value {
@@ -499,8 +617,79 @@ mod tests {
         let d2 = docs.write(&d.id, "# Other\n2 + 2").unwrap();
         assert_eq!(d2.id, d.id);
         assert_eq!(fs::read_to_string(&outside).unwrap(), "# Other\n2 + 2");
-        assert!(docs.trash(&d.id).is_err());
+        assert!(docs.discard(&d.id).is_err()); // never deleted: not in the folder
         assert!(outside.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn trash_refuses_paths_that_were_not_opened() {
+        let (docs, root) = store();
+        let outside = root.join("keep.md");
+        fs::write(&outside, "x").unwrap();
+        assert!(docs.trash(&outside.to_string_lossy()).is_err());
+        assert!(docs.trash("relative.md").is_err());
+        assert!(outside.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_empty_documents_are_discarded() {
+        let (docs, root) = store();
+        let empty = docs.create("").unwrap();
+        let full = docs.create("# Keep").unwrap();
+        assert!(docs.discard(&full.id).is_err());
+        docs.discard(&empty.id).unwrap();
+        assert!(!Path::new(&empty.id).exists() && Path::new(&full.id).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn conflict_names_are_numbered() {
+        let dir = temp();
+        let p = dir.join("Plan.md");
+        fs::write(&p, "a").unwrap();
+        assert_eq!(conflict_path(&p), dir.join("Plan (Kalkül).md"));
+        fs::write(dir.join("Plan (Kalkül).md"), "b").unwrap();
+        assert_eq!(conflict_path(&p), dir.join("Plan (Kalkül) 2.md"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_on_disk_keeps_both_texts() {
+        let (docs, root) = store();
+        let d = docs.create("# Plan").unwrap();
+        let w = docs
+            .write_checked(&d.id, "# Plan\nmine", Some(d.modified))
+            .unwrap();
+        assert!(!w.conflict);
+        fs::write(&d.id, "theirs").unwrap(); // someone else changes the file
+        let w = docs
+            .write_checked(&d.id, "# Plan\nmine 2", Some(0))
+            .unwrap();
+        assert!(w.conflict);
+        assert_eq!(w.doc.name, "Plan (Kalkül).md");
+        assert_eq!(fs::read_to_string(&d.id).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(&w.doc.id).unwrap(), "# Plan\nmine 2");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_chosen_folder_is_kept_and_old_documents_stay_usable() {
+        let (docs, root) = store();
+        let old = docs.create("# Old").unwrap();
+        let other = root.join("Other");
+        fs::create_dir_all(&other).unwrap();
+        docs.set_folder(&other).unwrap();
+        assert!(docs.list().unwrap().is_empty());
+        assert_eq!(docs.read(&old.id).unwrap(), "# Old");
+        let new = docs.create("# New").unwrap();
+        assert!(Path::new(&new.id).starts_with(other.canonicalize().unwrap()));
+        let state = root.join("data/workspace.json");
+        let again = Docs::new(&root.join("Kalkül"), state.clone()).unwrap();
+        assert_eq!(again.folder(), other.canonicalize().unwrap());
+        let forced = Docs::open(&root.join("Kalkül"), state, true).unwrap();
+        assert_eq!(forced.folder(), root.join("Kalkül").canonicalize().unwrap());
         fs::remove_dir_all(root).unwrap();
     }
 
