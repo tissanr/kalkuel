@@ -101,9 +101,10 @@ button {
   backdrop-filter: saturate(1.4) blur(12px);
   flex-wrap: wrap;
 }
-/* Desktop app on macOS: no system title bar; the traffic lights (about 78px wide) sit inside the toolbar */
+/* Desktop app on macOS: no system title bar; the traffic lights sit inside the toolbar.
+   They end at about 79px (trafficLightPosition x 19 in tauri.macos.conf.json), so the logo starts 17px after them. */
 .desktop-mac .bar {
-  padding-left: 78px;
+  padding-left: 96px;
 }
 .brand {
   display: flex;

@@ -40,7 +40,7 @@ test('desktop on macOS: toolbar leaves room for the traffic lights', async ({ pa
   await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: 'shots/desktop-mac.png', clip: { x: 0, y: 0, width: 1100, height: 120 }, animations: 'disabled', caret: 'hide' });
-  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('78px');
+  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('96px');
 });
 
 test('calc block, cursor outside and inside', async ({ page }) => {
