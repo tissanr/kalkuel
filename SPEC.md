@@ -96,22 +96,23 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 - **Live preview mode** (like Obsidian): Markdown syntax is visible around the cursor and rendered elsewhere.
   Code fences (```` ```calc ````/```` ``` ````) are hidden unless the cursor is inside the block; the info string (`calc`) shows as a small label at the top of the block.
-- Switchable: *Live preview* / *Source* / *Preview only*.
+- Switchable: *Live preview* on/off (off = source). *Preview only* is not built yet.
 - CommonMark + GFM: headings, lists, checkboxes, tables, code, quotes, links, images.
 - Result column on the right, can be hidden; click a result = copy to clipboard.
 - Syntax highlighting for calculation lines (numbers, units, variables, operators in colour).
 - Autocompletion for variables, units and currencies.
 - Hover over a variable → shows its current value and defining line.
-- Keyboard: `Cmd+Enter` inserts the line's result, `Cmd+Shift+C` copies it.
+- Keyboard: `Cmd+Shift+C` copies the line's result. (`Cmd+Enter` to insert it is not built yet.)
+- Light, dark or automatic theme (follows the system).
 
 ---
 
 ## 5. Files & export
 
 - Storage format: plain `.md`, no results in the file (deterministic, Git-friendly).
-- Folder as library (sidebar with file tree), full-text search.
-- Export: **HTML / PDF** with results filled in, **"baked" Markdown** (results appended as text: `rent + utilities = 1.530,00 €`).
-- Optional: frontmatter for document settings
+- One document at a time. New, Open…, Save (⌘S/Ctrl+S, back to the same file), Save as… (⌘⇧S). The current text is also kept in the browser's / app's local storage, so it survives a restart. Browser: Chrome/Edge open and save real files; other browsers open via a file picker and save as a download. Desktop app: see "Desktop app".
+- **Planned, not built yet:** several documents with a document list (issue #48); folder as library (sidebar with file tree), full-text search; export to **HTML / PDF** with results filled in, **"baked" Markdown** (results appended as text: `rent + utilities = 1.530,00 €`).
+- Frontmatter for document settings. Today only `locale` (`en` or `de`) is read; `currency` and `precision` are ideas.
   ```yaml
   ---
   locale: de-DE
@@ -126,9 +127,10 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 `kalkuel [options] <expression…> | <file.md> | [-]`
 
-- Options may appear anywhere: `--json`, `--locale en|de`, `--offline`, `--help`, `--version`.
+- Options may appear anywhere: `--json`, `--locale en|de`, `--offline`, `--repl`, `--help`, `--version`.
 - Exchange rates are loaded only when the input mentions a currency (a code such as `USD` or a symbol such as `€`). Order: today's cache → fetch `KALKUEL_RATES_URL` (5 s timeout; the result is cached) → an older cache → built-in approximate rates, with `Exchange rates: approximate (offline)` on stderr. `--offline` uses the cache if present and never fetches. The cache is `rates.json` in `KALKUEL_CACHE_DIR` (default `$XDG_CACHE_HOME/kalkuel` or `~/.cache/kalkuel`).
-- No argument or `-`: the document is read from stdin. One argument ending in `.md`, `.markdown` or `.txt`: that file. Anything else: all arguments joined with spaces form one expression.
+- **Interactive (REPL):** `--repl`, or no argument when stdin is a terminal. Each line is added to one document in memory and its result printed (`⚠ message` for errors, nothing for prose), so variables, `prev` and `sum` work as in the editor. `:clear` empties the document, `:quit` or Ctrl-D ends.
+- No argument (stdin not a terminal) or `-`: the document is read from stdin. One argument ending in `.md`, `.markdown` or `.txt`: that file. Anything else: all arguments joined with spaces form one expression.
 - Expression: the result goes to stdout (exit 0). An error or "Not a calculation" goes to stderr (exit 1).
 - Document: the input is printed unchanged, with ` → result` after each calculated line (after the `` `= expr` `` span for inline expressions). Errors show as `→ ⚠ message`; they do not change the exit code. Frontmatter `locale` overrides `--locale`.
 - `--json`: expression → `{"text"}` or `{"error"}`; document → `{"lines": [{"line", "text" | "error" | "inline": [{"text" | "error"}]}], "vars": {name: text}}` (1-based lines, only lines with a result).
@@ -143,7 +145,12 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - Open… and Save as… use the native file dialogs.
 - One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window.
 - **Unsaved changes:** before New (+), Open… / Ctrl+O, Example, a file arriving from a second start or "Open with", and closing the window, the app asks if there are unsaved changes. Desktop: a native dialog with Save, Don't Save, Cancel (Save writes the file, or asks for a name if there is none, and continues only if that worked; Cancel changes nothing). Browser: `confirm()` (OK discards). The unsaved state is kept in `localStorage`, so text that was never saved to a file is still "unsaved" after a restart. An empty document and the unchanged example are not unsaved.
+- Native menu: File (New, Open…, Save, Save as…, Quit), Edit (standard), View (Preview, Results, Theme). The items do the same as the toolbar.
+- Window title `name.md – Kalkül`, with `•` while there are unsaved changes.
+- macOS: no separate title bar; the traffic lights sit inside the toolbar, vertically centred, left of the logo. The empty parts of the toolbar move the window. The browser version is unchanged.
+- The app starts at the top of the document, with the same fonts as the web version (JetBrains Mono for code).
 - Content Security Policy: only the app's own resources, plus `https://api.frankfurter.dev` for exchange rates.
+- **Distribution:** every release attaches a universal macOS `.dmg` (Apple Silicon + Intel) and the CLI (`kalkuel-<version>.tar.gz`), and updates the Homebrew tap `tissanr/tap` (repo `tissanr/homebrew-tap`, shared with other tools): `brew install --cask tissanr/tap/kalkuel` (app), `brew install tissanr/tap/kalkuel` (CLI, needs Node). App and CLI carry the release version (`v2026.12.04` → `2026.12.4`). The app is only ad-hoc signed, not with an Apple Developer ID: macOS asks once before the first start ("Open Anyway").
 
 ---
 
@@ -151,26 +158,28 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 | Layer | Technology | Reason |
 |---|---|---|
-| App shell | **Tauri 2** (macOS first, later Win/Linux) | small, fast, native file access |
-| UI | TypeScript + React (or Svelte) | |
+| App shell | **Tauri 2** (macOS; Linux builds for tests) | small, fast, native file access |
+| UI | TypeScript, no UI framework (the editor is CodeMirror) | |
 | Editor | **CodeMirror 6** | decorations/widgets for the result column & live preview, Markdown parser (Lezer) built in |
 | Calculation engine | **own parser in TypeScript** (Pratt parser) | Numi syntax (`of`, `in`, `%`, labels) doesn't fit the mathjs grammar |
 | Units / numbers | own unit system, `decimal.js` for exact decimal arithmetic (40 significant digits, round half up) | no float errors with money |
-| Currencies | e.g. frankfurter.app / ECB rates, cached daily | free, no API key |
+| Currencies | frankfurter.dev (ECB rates), cached daily | free, no API key |
 
 The engine is a **standalone package** (`packages/engine`) without UI dependencies → testable,
-and usable later as a CLI or web version.
+and used by the web editor, the desktop app and the CLI.
 
 ```
 kalkuel/
 ├─ packages/engine/   # lexer, parser, evaluator, units, currencies (+ tests)
-├─ apps/desktop/      # Tauri + CodeMirror editor
+├─ apps/web/          # editor: Vite + CodeMirror 6 (+ Playwright tests)
+├─ apps/desktop/      # Tauri 2 around the apps/web build (+ desktop e2e)
+├─ apps/cli/          # the `kalkuel` command
 └─ SPEC.md
 ```
 
 ---
 
-## 7. Effort estimate
+## 7. Effort estimate (original plan, kept for reference)
 
 | Package | Content | Effort (1 developer) |
 |---|---|---|
@@ -195,7 +204,7 @@ is doable in one or a few sessions. Most of the effort lies in the details of th
 
 ## 8. Open questions
 
-1. **Platform:** desktop (Tauri, macOS) first – or rather a web app / PWA?
+1. ~~**Platform:** desktop (Tauri, macOS) first – or rather a web app / PWA?~~ Decided: both, from one code base – the web app, the same editor as a Tauri app on macOS, and a CLI.
 2. **Auto-detection on by default** – or only `calc` blocks + inline (safer, but less of a "Numi feel")?
 3. ~~**Default locale** German or English?~~ Decided: English (`€1,234.56`); German via frontmatter `locale: de`.
 4. Should results **optionally be written to the file** (e.g. as `<!-- = 1.530 € -->`)?
@@ -203,7 +212,7 @@ is doable in one or a few sessions. Most of the effort lies in the details of th
 
 ---
 
-## 9. MVP proposal (first milestone)
+## 9. MVP proposal (first milestone) – done
 
 Web app (Vite + CodeMirror 6), later packaged in Tauri:
 - Markdown with highlighting + basic live preview (headings, bold/italic, lists)
