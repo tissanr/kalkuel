@@ -1,1 +1,0 @@
-- 2026-12-03 · desktop · Desktop e2e waits until tauri-driver is listening instead of a fixed pause, and no longer retries failed tests

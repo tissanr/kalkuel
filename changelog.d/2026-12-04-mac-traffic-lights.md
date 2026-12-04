@@ -1,1 +1,0 @@
-- 2026-12-04 · desktop · macOS: traffic lights centred in the toolbar, with room before the logo

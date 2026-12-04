@@ -1,1 +1,0 @@
-- 2026-12-03 · ci · Desktop toolchain works on Ubuntu 26.04 runners and is checked by its own workflow

@@ -4,6 +4,20 @@ What was built when and where, and which release shipped it. Newest first.
 Format: `- date built · area · what (#PR)`. Not yet released: the files in `changelog.d/`.
 How to add an entry: AGENTS.md.
 
+## v2026.12.04 · 2026-12-04
+
+- 2026-12-04 · desktop · macOS: traffic lights centred in the toolbar, with room before the logo (#52)
+- 2026-12-03 · desktop · Desktop e2e waits until tauri-driver is listening instead of a fixed pause, and no longer retries failed tests (#47)
+- 2026-12-03 · desktop · Kalkül runs as a desktop app (Tauri 2 around the web editor); `npm run desktop:dev`, `desktop:build`, `desktop:check` (#43)
+- 2026-12-03 · desktop · Desktop e2e tests run the real app through tauri-driver and WebdriverIO (`npm run test:desktop`, part of `npm run ci`) (#45)
+- 2026-12-03 · desktop · kalkuel-desktop file.md opens the file, Ctrl/⌘S saves it back (#46)
+- 2026-12-03 · cli · `kalkuel open <file>` starts the desktop app with a file (#49)
+- 2026-12-03 · desktop · native Open/Save dialogs, single window for second starts and "Open with", `.md` file association (#49)
+- 2026-12-03 · web · asks Save / Don't Save / Cancel before unsaved text is replaced or the window closes; the unsaved state survives restarts (#49)
+- 2026-12-03 · desktop · native File/Edit/View menu, window title `name.md – Kalkül` with • for unsaved changes, and on macOS the traffic lights inside the toolbar (#50)
+- 2026-12-03 · desktop · Code font is JetBrains Mono in the desktop window; the editor starts at the top (#51)
+- 2026-12-03 · ci · Desktop toolchain works on Ubuntu 26.04 runners and is checked by its own workflow (#42)
+
 ## v2026.12.03 · 2026-12-03
 
 - 2026-12-03 · cli · kalkuel evaluates expressions, files and stdin, with --json and --locale (#38)
