@@ -416,6 +416,66 @@ svg {
   height: 15px;
 }
 
+.tab-rename {
+  width: 120px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 4px;
+  outline: none;
+}
+
+/* Pop-up menu (Open Recent, tab context menu) and notice */
+.group button.narrow {
+  padding: 0 4px !important;
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 180px;
+  max-width: 360px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.menu button:hover {
+  background: var(--hover);
+}
+.menu .empty {
+  padding: 6px 10px;
+  color: var(--muted);
+}
+#notice {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+#notice[hidden] {
+  display: none;
+}
+
 /* ------------------------------------------------------------------- Editor */
 #editor {
   flex: 1;

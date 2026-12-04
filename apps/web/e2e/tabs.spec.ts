@@ -48,7 +48,10 @@ test('close with ×, middle click and Ctrl+W; the last tab leaves a new empty on
   await page.keyboard.press('Control+w'); // the empty document: deleted, and a new one takes its place
   await expect(page.locator('.tab')).toHaveCount(1);
   await expect(page.locator('#filename')).toHaveText('Untitled.md');
-  expect((await storedDocs(page)).map((d) => d.name).sort()).toEqual(['One.md', 'Two.md', 'Untitled.md']);
+  // (the old tab's name is still shown while the new document is being created: wait for the store)
+  await expect
+    .poll(async () => (await storedDocs(page)).map((d) => d.name).sort())
+    .toEqual(['One.md', 'Two.md', 'Untitled.md']);
 });
 
 test('a document that was never written to is deleted when its tab closes', async ({ page }) => {

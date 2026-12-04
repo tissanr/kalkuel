@@ -96,11 +96,15 @@ function save(): Promise<void> {
     if (!pending || !doc) return;
     pending = false;
     try {
-      const saved = await docs.write(doc.id, view.state.doc.toString());
+      const saved = await docs.write(doc.id, view.state.doc.toString(), inTauri ? doc.modified : undefined);
       failed = false;
       if (current !== doc) return;
       setCurrent(saved);
-      if (saved.id !== doc.id) await saveWorkspace();
+      if (saved.id !== doc.id) {
+        remember(doc.id, saved.id);
+        await saveWorkspace();
+      }
+      if (saved.conflict) notice(`${doc.name} was changed by another program. Your text is saved as ${saved.name}.`);
     } catch (e) {
       if (current === doc) pending = true; // written again with the next change or save
       console.error(e);
@@ -130,8 +134,63 @@ function setCurrent(doc: Doc) {
   renderTabs();
 }
 
+let recentIds: string[] = []; // most recently shown first, at most RECENT
+const RECENT = 10;
+
 const saveWorkspace = () =>
-  docs.saveState({ ...workspace, active: current?.id, tabs: tabs.map((t) => t.doc.id), closed: closedIds.slice(-20) });
+  docs.saveState({
+    ...workspace,
+    active: current?.id,
+    tabs: tabs.map((t) => t.doc.id),
+    closed: closedIds.slice(-20),
+    recent: recentIds,
+  });
+
+/** A document got another id (renamed): the lists that hold ids follow. */
+function remember(oldId: string, newId: string) {
+  const swap = (l: string[]) => l.map((id) => (id === oldId ? newId : id));
+  closedIds = swap(closedIds);
+  recentIds = swap(recentIds);
+}
+
+// A short message under the tab bar
+let noticeTimer: number | undefined;
+function notice(text: string) {
+  const el = $('notice');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => (el.hidden = true), 8000);
+}
+
+// Pop-up menu at a position (Open Recent, tab context menu); closes on any click or Escape
+function popup(x: number, y: number, items: { label: string; run: () => void }[], empty = '') {
+  document.querySelector('.menu')?.remove();
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
+  if (!items.length) menu.insertAdjacentHTML('beforeend', `<div class="empty">${empty}</div>`);
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = it.label;
+    b.addEventListener('click', it.run);
+    menu.append(b);
+  }
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  document.body.append(menu);
+  const close = () => {
+    menu.remove();
+    document.removeEventListener('click', close, true);
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  // listen after the click that opened the menu
+  setTimeout(() => document.addEventListener('click', close, true));
+  document.addEventListener('keydown', onKey, true);
+}
 
 /** Shows `tab` in the editor (the one on screen has been saved and stashed by the caller). */
 async function activate(tab: Tab) {
@@ -163,16 +222,48 @@ async function show(doc: Doc, text?: string) {
   await leave();
   if (!tabs.includes(tab)) tabs.push(tab);
   closedIds = closedIds.filter((id) => id !== doc.id);
+  recentIds = [doc.id, ...recentIds.filter((id) => id !== doc.id)].slice(0, RECENT);
   await activate(tab);
+  void syncRecentMenu();
 }
 
-async function closeTab(tab: Tab) {
-  if (tab === activeTab) await leave();
+/** The recent documents that still exist, most recent first. */
+async function recentDocs(): Promise<Doc[]> {
+  const found = await Promise.all(
+    recentIds.map((id) => tabs.find((t) => t.doc.id === id)?.doc ?? docs.reopen(id).catch(() => null)),
+  );
+  return found.filter((d): d is Doc => Boolean(d));
+}
+
+let recentMenu: Doc[] = []; // what File → Open Recent shows (menu items are numbered)
+/** Desktop: File → Open Recent follows the list. */
+async function syncRecentMenu() {
+  if (!inTauri) return;
+  recentMenu = await recentDocs();
+  await invoke('set_recent_menu', { names: recentMenu.map((d) => d.name.replace(/\.md$/i, '')) }).catch(console.error);
+}
+
+/** Closes `tab`. `trash`: the document goes to the trash (browser: is deleted) instead of just closing. */
+async function closeTab(tab: Tab, trash = false) {
+  if (trash) {
+    if (!inTauri && !confirm(`Delete “${tab.doc.name}”? This cannot be undone.`)) return;
+    if (tab === activeTab) {
+      clearTimeout(timer); // nothing may be written to the file any more
+      pending = false;
+      await saving;
+    }
+    await docs.trash(tab.doc.id);
+    recentIds = recentIds.filter((id) => id !== tab.doc.id);
+    closedIds = closedIds.filter((id) => id !== tab.doc.id);
+    void syncRecentMenu();
+  } else if (tab === activeTab) await leave();
   const i = tabs.indexOf(tab);
   if (i < 0) return;
   const text = tab.state.doc.toString();
   tabs.splice(i, 1);
-  if (text === '') await docs.trash(tab.doc.id).catch(console.error); // never written to: nothing to keep
+  if (trash) {
+    // already gone
+  } else if (text === '' && !tab.doc.external) await docs.discard(tab.doc.id).catch(console.error); // never written to: nothing to keep
   else closedIds.push(tab.doc.id);
   if (tab !== activeTab) {
     renderTabs();
@@ -189,9 +280,68 @@ async function closeTab(tab: Tab) {
 async function reopenTab() {
   const list = await docs.list();
   while (closedIds.length) {
-    const doc = list.find((d) => d.id === closedIds.pop());
+    const id = closedIds.pop()!;
+    const doc = list.find((d) => d.id === id) ?? (await docs.reopen(id));
     if (doc) return show(doc);
   }
+}
+
+/** Renames the document of `tab` by hand (the name is kept from then on). */
+async function renameTab(tab: Tab, name: string) {
+  if (!name.trim() || name.trim() === tab.doc.name.replace(/\.md$/i, '')) return;
+  if (tab === activeTab) await leave();
+  const old = tab.doc.id;
+  tab.doc = await docs.rename(old, name);
+  remember(old, tab.doc.id);
+  if (tab === activeTab) setCurrent(tab.doc);
+  else renderTabs();
+  await saveWorkspace();
+  void syncRecentMenu();
+}
+
+/** Double-click on a tab name: edit it in place. Enter renames, Escape cancels. */
+let renaming = false;
+function startRename(tab: Tab, label: HTMLElement) {
+  const input = document.createElement('input');
+  input.className = 'tab-rename';
+  input.value = tab.doc.name.replace(/\.md$/i, '');
+  input.setAttribute('aria-label', 'Rename');
+  renaming = true;
+  let done = false;
+  const finish = (apply: boolean) => {
+    if (done) return;
+    done = true;
+    renaming = false;
+    const name = input.value;
+    renderTabs();
+    if (apply) queue('Could not rename', () => renameTab(tab, name));
+    else view.focus();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('dblclick', (e) => e.stopPropagation());
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+/** The document on screen changed on disk (desktop): reload it unless it has edits of its own. */
+async function checkDisk() {
+  const tab = activeTab;
+  if (!inTauri || !tab || pending || renaming) return;
+  const now = await docs.stat(tab.doc.id);
+  if (!now || now.modified === tab.doc.modified || tab !== activeTab || pending) return;
+  const text = await docs.read(now.id);
+  if (tab !== activeTab || pending) return;
+  tab.doc = now;
+  view.setState(makeState(text));
+  view.dispatch({ effects: recompute.of(null) });
+  setCurrent(now);
 }
 
 async function switchBy(step: number) {
@@ -206,6 +356,7 @@ const queue = (what: string, fn: () => Promise<unknown>) => {
 };
 
 function renderTabs() {
+  if (renaming) return; // the input is being typed in; it renders again when done
   const bar = $('tabs');
   bar.replaceChildren(
     ...tabs.map((tab) => {
@@ -237,11 +388,26 @@ function renderTabs() {
       el.addEventListener('mousedown', (e) => e.button === 1 && e.preventDefault());
       el.addEventListener('auxclick', (e) => e.button === 1 && queue('Could not close the tab', () => closeTab(tab)));
       el.addEventListener('click', () => queue('Could not switch tabs', () => show(tab.doc)));
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        popup(e.clientX, e.clientY, [
+          { label: 'Rename', run: () => startRename(tab, el.querySelector('.tab-name') as HTMLElement) },
+          { label: 'Move to Trash', run: () => queue('Could not move to the trash', () => closeTab(tab, true)) },
+          { label: 'Close Tab', run: () => queue('Could not close the tab', () => closeTab(tab)) },
+        ]);
+      });
       return el;
     }),
   );
   bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+
+// The bar itself stays when the tabs are drawn again, so a double-click is caught here
+$('tabs').addEventListener('dblclick', (e) => {
+  const el = (e.target as Element).closest('.tab-name');
+  const i = el ? [...$('tabs').children].indexOf(el.closest('.tab')!) : -1;
+  if (el && tabs[i]) startRename(tabs[i], el as HTMLElement);
+});
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -259,7 +425,29 @@ async function openDoc() {
   const f = await openFile();
   if (!f) return;
   if ('doc' in f) await show(f.doc); // desktop: shown and saved at its own place
-  else await newDoc(f.text); // browser: the file's text becomes a document in the store
+  else if (f.handle && docs.attach) await show(await docs.attach(f.name, f.text, f.handle), f.text); // browser with file handles: saved in place
+  else {
+    // browser without file handles: the file's text becomes a document in the store
+    await newDoc(f.text);
+    notice(`${f.name} was imported as a new document. This browser cannot save to the original file.`);
+  }
+}
+
+/** Open Recent: the last documents, from the folder and from elsewhere; missing files are skipped. */
+async function showRecent(button: HTMLElement) {
+  const list = await recentDocs();
+  const r = button.getBoundingClientRect();
+  popup(
+    r.left,
+    r.bottom + 4,
+    list.map((d) => ({ label: d.name.replace(/\.md$/i, ''), run: () => queue('Could not open file', () => show(d)) })),
+    'No recent documents',
+  );
+}
+
+async function chooseFolder() {
+  const folder = await invoke('pick_folder');
+  if (folder) notice(`New documents are saved in ${folder}`);
 }
 
 /** Save as…: a copy where the user chooses; the document on screen stays where it is. */
@@ -329,6 +517,7 @@ $('btn-theme').addEventListener('click', cycleTheme);
 
 $('btn-new').addEventListener('click', newCmd);
 $('btn-open').addEventListener('click', openCmd);
+$('btn-recent').addEventListener('click', (e) => void showRecent(e.currentTarget as HTMLElement).catch(report('Could not list recent documents')));
 $('btn-save').addEventListener('click', () => void save());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
 $<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
@@ -365,6 +554,8 @@ window.addEventListener('keydown', (e) => {
 // leaving the page, or the window going to the background: write what is pending
 window.addEventListener('pagehide', () => void save());
 document.addEventListener('visibilitychange', () => document.hidden && void save());
+// coming back to the window: has the file changed on disk meanwhile?
+window.addEventListener('focus', () => queue('Could not reload the file', checkDisk));
 
 applyResults();
 applyTheme();
@@ -378,7 +569,11 @@ onMenuCommand((id) => {
   else if (id === 'close_tab') closeCmd();
   else if (id === 'reopen_tab') reopenCmd();
   else if (id === 'open') openCmd();
-  else if (id === 'save') void save();
+  else if (id === 'choose_folder') void chooseFolder().catch(report('Could not choose the folder'));
+  else if (id.startsWith('recent:')) {
+    const doc = recentMenu[Number(id.slice(7))];
+    if (doc) queue('Could not open file', () => show(doc));
+  } else if (id === 'save') void save();
   else if (id === 'save_as') saveAsCmd();
   else if (id === 'preview') setPreview(!previewOn);
   else if (id === 'results') setResults(!resultsOn);
@@ -411,10 +606,12 @@ async function start() {
   const first = (await launchFile()) ?? migrated;
   workspace = await docs.state();
   closedIds = workspace.closed ?? [];
+  recentIds = workspace.recent ?? [];
   const list = await docs.list();
   for (const id of workspace.tabs ?? [workspace.active ?? list[0]?.id]) {
-    const doc = list.find((d) => d.id === id);
-    if (!doc || tabs.some((t) => t.doc.id === id)) continue;
+    if (tabs.some((t) => t.doc.id === id)) continue;
+    const doc = list.find((d) => d.id === id) ?? (id ? await docs.reopen(id) : null); // also files from elsewhere
+    if (!doc) continue;
     const text = await docs.read(id).catch(() => null);
     if (text !== null) tabs.push({ doc, state: makeState(text), scroll: 0 });
   }
@@ -429,6 +626,7 @@ start()
   .finally(() => {
     // Start at the top (the desktop webview may restore a scroll position or scroll on focus)
     toTop();
+    void syncRecentMenu();
     requestAnimationFrame(toTop);
     window.addEventListener('load', toTop, { once: true });
     document.body.dataset.ready = '';

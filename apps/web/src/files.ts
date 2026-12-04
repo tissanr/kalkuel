@@ -1,11 +1,13 @@
 // Native dialogs and "open this file" requests: Rust commands on the desktop, the browser's
 // pickers otherwise. Documents themselves are read and written through store.ts.
-import type { Doc } from './store';
+import type { Doc, FileHandle } from './store';
 
-/** A file the user picked: on the desktop a document from elsewhere, in the browser its text to import. */
-export type Picked = { doc: Doc } | { name: string; text: string };
+/**
+ * A file the user picked: on the desktop a document from elsewhere, in the browser its text
+ * (with the file handle where the browser has them: saved in place; without: imported).
+ */
+export type Picked = { doc: Doc } | { name: string; text: string; handle?: FileHandle };
 
-type FileHandle = { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(d: string): Promise<void>; close(): Promise<void> }> };
 const w = window as unknown as {
   showOpenFilePicker?: (o: unknown) => Promise<FileHandle[]>;
   showSaveFilePicker?: (o: unknown) => Promise<FileHandle>;
@@ -30,7 +32,7 @@ export async function openFile(): Promise<Picked | null> {
   if (w.showOpenFilePicker) {
     const [handle] = await w.showOpenFilePicker({ types: pickerTypes });
     const f = await handle.getFile();
-    return { name: f.name, text: await f.text() };
+    return { name: f.name, text: await f.text(), handle };
   }
   return new Promise((resolve) => {
     const input = document.createElement('input');
