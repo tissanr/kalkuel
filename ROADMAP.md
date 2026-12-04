@@ -1,99 +1,105 @@
-# Roadmap: Workspace – several documents in tabs, saved automatically
+# Roadmap: Appearance – colour themes, accent, type, own themes, minimap
 
-Today Kalkül has one document. New, Open and Example replace it, and T4 asks before unsaved text is lost. Numi works differently: every note is kept, nothing has to be saved. This roadmap brings that to Kalkül (issue #48, decisions from 2026-12-04):
+Today Kalkül has one look in light and dark (and Auto, which follows the system). This roadmap makes the look adjustable and adds a minimap (decisions from 2026-12-04):
 
-- **Documents are files in a visible folder**, by default `~/Documents/Kalkül/`, one `.md` file per document. They can be used with Finder, Git or iCloud.
-- **Tabs** switch between open documents. Closing a tab only closes it; the file stays.
-- **Everything saves itself**, shortly after each change. That includes files opened from elsewhere, which are saved at their own place. The "unsaved changes" dialog from T4 goes away, because nothing can be lost any more.
-- **File names follow the first heading** (`Einkauf.md`) until the user names the file by hand. Files from elsewhere are never renamed automatically.
-- **The browser gets the same**, with the documents in the browser's storage (IndexedDB) instead of a folder.
+- **Colour themes:** a few built-in themes, each with a light and a dark variant. Light / Dark / Auto stays a separate choice.
+- **Accent colour:** pick one for results, links and highlights.
+- **Type:** editor font (sans, serif, mono), size and line spacing.
+- **Own themes:** a theme is a small JSON file. On the desktop the files live in a `Themes` folder inside the documents folder; the browser imports them.
+- **Minimap** at the right window edge, like VS Code: the whole document in tiny print, the visible part marked, click or drag to scroll.
+- **Where:** the Theme button in the toolbar opens an *Appearance* popover; the View menu has the same items. The minimap is a toggle next to Preview and Results.
 
-Earlier roadmaps: [exact decimal arithmetic](CHANGELOG.md) (D0–D6), [`kalkuel` CLI and desktop app](docs/roadmaps/2026-12-app-cli.md) (C1–C3, T1–T6).
+Earlier roadmaps: [exact decimal arithmetic](CHANGELOG.md) (D0–D6), [`kalkuel` CLI and desktop app](docs/roadmaps/2026-12-app-cli.md) (C1–C3, T1–T6), [Workspace](docs/roadmaps/2026-12-workspace.md) (W1–W3).
 
 ## Overview
 
 | Step | What | Model | Tested by | Status |
 |---|---|---|---|---|
-| W1 | Storage and autosave: documents folder / IndexedDB, names from the heading, migration of today's document | **Opus** | Rust unit tests, web e2e, desktop e2e | |
-| W2 | Tabs: tab bar, new/close/switch/reopen, tabs come back after a restart | Sonnet | web e2e + visual views, desktop e2e | |
-| W3 | Files from elsewhere as tabs, rename, move to trash, Open Recent, changes on disk | Sonnet | web e2e, desktop e2e, Rust unit tests | |
+| A1 | Colour themes and accent colour, Appearance popover, View menu | Sonnet | web e2e + visual views | |
+| A2 | Type: font, size, line spacing, zoom shortcuts | Sonnet | web e2e + visual views | |
+| A3 | Own themes from JSON files (desktop folder, browser import) | Sonnet | web e2e, desktop e2e, Rust unit tests | |
+| A4 | Minimap | Sonnet | web e2e + visual views | |
 
-**Model choice:** Opus for W1, because it decides where the user's text lives (folder, IndexedDB, migration, safe writes) and a mistake there loses data. Sonnet for W2 and W3: normal feature work on top of W1.
+**Model choice:** Sonnet for all steps. Nothing here touches the user's documents. The one risk is A3 (text from a file ends up in the page's CSS), which is covered by a strict check and tests.
 
-Every step runs in the pipeline (label `desktop`: Rust, Tauri libraries, tauri-driver, display). A step is done when its "done when" holds and `npm run ci` is green. Workflow files can't be changed by the pipeline.
+Every step runs in the pipeline (label `desktop`, because each one changes the native menu). A step is done when its "done when" holds and `npm run ci` is green. Workflow files can't be changed by the pipeline.
 
 ## Design (as simple as possible)
 
-- **One store interface** in `apps/web/src/store.ts`, two implementations: desktop (Tauri commands in Rust that work on the documents folder) and browser (IndexedDB). `main.ts` and the tab UI use only the interface. `files.ts` keeps the native dialogs and "Open with"/launch handling.
-- **Rust owns the file system.** The web side never sends arbitrary paths to write. Rust accepts a path only if it is inside the documents folder or was opened by the user (dialog, launch argument, second start, "Open with", Open Recent). Today's `read_file`/`write_file` commands are replaced by store commands with that check.
-- **Writes are safe:** write to a temporary file in the same folder, then rename it over the old one. A failed write never leaves a half-written document.
-- **Editor state per tab:** each tab keeps its own CodeMirror `EditorState` in memory (own undo history, cursor, scroll). Switching tabs swaps the state of the one `EditorView`.
-- **No new UI framework.** The tab bar is plain DOM + CSS like the toolbar.
+- **Everything is CSS variables.** `style.css` already defines all colours as tokens in `:root` (`--bg`, `--text`, `--accent`, `--result`, …, each `light-dark(light, dark)`). A theme is just a set of values for those tokens. Applying a theme sets them on `document.documentElement.style`; removing it falls back to `style.css`. Nothing else in the CSS changes colour on its own: if a rule uses a fixed colour today, it moves to a token first.
+- **One module** `apps/web/src/appearance.ts`: the list of themes, the current settings, `apply()` and the popover. `main.ts` only calls it. The minimap is its own module `apps/web/src/minimap.ts`.
+- **Settings are page settings**, like Preview and Results today: one `localStorage` key `kalkuel:appearance` (JSON). The old `kalkuel:theme` (auto/light/dark) is read once and becomes the mode.
+- **No new UI framework.** The popover is plain DOM + CSS like the toolbar, and closes with Escape or a click outside.
+- **Results stay readable:** every theme has to keep the result column clearly separate from the text (contrast checked in a test, see A1).
 
 ## Contracts
 
 | | |
 |---|---|
-| Documents folder | default `~/Documents/Kalkül` (Linux: `$XDG_DOCUMENTS_DIR/Kalkül`, else `~/Documents/Kalkül`), created on first start. `KALKUEL_DOCS_DIR` overrides it (tests use this). From W3 it can be changed in the File menu. |
-| Desktop state | `workspace.json` in the app data dir: open tabs (paths), active tab, recently closed tabs, names set by hand, Open Recent, chosen folder. Small, rewritten safely like documents. |
-| Browser storage | IndexedDB database `kalkuel`: store `docs` (`id`, `name`, `text`, `modified`, `pinned`), store `state` (tabs, active, closed, recent). |
-| Store interface | `apps/web/src/store.ts`: `list()`, `create(text?)`, `read(id)`, `write(id, text)`, `rename(id, name)`, `trash(id)`, `state()`/`saveState()`. A document is `{ id, name, external, modified }`; desktop ids are paths, browser ids are generated. |
-| Autosave | 500 ms after the last change, and right away on tab switch, tab close, window close and `⌘S`/`Ctrl+S`. |
-| File names | from the first heading, else the first non-empty line; Markdown markup removed; `/ \ : * ? " < > |` removed; trimmed; at most 60 characters; empty → `Untitled`. Unique in the folder with ` 2`, ` 3` … Renamed on autosave when the derived name changes, unless the name was set by hand or the file is from elsewhere. |
-| Test hooks | `KALKUEL_DOCS_DIR` (desktop). Web e2e clears IndexedDB in `openDoc()` (`apps/web/e2e/helpers.ts`). |
+| Settings | `localStorage` `kalkuel:appearance` = `{ mode: 'auto'\|'light'\|'dark', theme: string, accent: string\|null, font: 'sans'\|'serif'\|'mono', size: number, spacing: 'compact'\|'normal'\|'relaxed', minimap: boolean }`. Missing or broken → defaults (`auto`, `kalkuel`, `null`, `sans`, `16`, `normal`, `true`). `kalkuel:theme` is migrated into `mode` and removed. |
+| Themes | id → `{ name, light: Tokens, dark: Tokens }`. `Tokens` = any of the colour tokens from `:root` in `style.css` (without `--`), e.g. `{ "bg": "#fdf6e3", "text": "#586e75" }`. Tokens a theme leaves out keep the default. Built in: `kalkuel` (today's look), `sepia`, `nord`, `solarized`, `contrast` (high contrast). |
+| Accent | `null` = the theme's own. Otherwise a CSS colour; `--accent`, `--accent-soft`, `--result`, `--result-bg` are derived from it with `color-mix()` (soft and bg mixed with `--bg`). Presets: green (default), blue, purple, red, orange, graphite; plus a colour picker. |
+| Type | `--editor-font` (sans = Inter, serif = `ui-serif, Georgia, serif`, mono = JetBrains Mono), `--editor-size` (12–24 px, step 1), `--editor-line` (compact 1.45, normal 1.7, relaxed 1.95). Only the editor changes; toolbar, tab bar and status bar keep their size. No new web fonts. |
+| Own theme file | JSON, at most 64 KB: `{ "name": "…", "light": { tokens }, "dark": { tokens } }` (one of `light`/`dark` may be missing → that mode uses the default). Only known token names; every value must pass `CSS.supports('color', value)` and must not contain `;`, `{`, `}`, `url(` or `var(`. Anything else → the file is skipped with a notice that names the file and the problem. id = file name without `.json`. |
+| Themes folder | desktop: `<documents folder>/Themes/` (created when first needed). Rust lists and reads only `*.json` directly in that folder (same path check as for documents). Browser: imported themes in IndexedDB `kalkuel`, store `themes`. |
+| Minimap | right edge of the editor area, right of the result column, about 90 px wide (hidden below 760 px window width). Shows every line in tiny print; headings bolder, results in the result colour. The visible part is a shaded box. Click → jump there, drag → scroll. Follows the theme and the active tab. |
+| Test hooks | `KALKUEL_DOCS_DIR` (desktop, as before). Web e2e clears `localStorage` and IndexedDB in `openDoc()` (`apps/web/e2e/helpers.ts`). |
 
 ## Steps
 
-### W1 · Storage and autosave — Opus · `desktop`
-- `apps/web/src/store.ts` with both implementations (see Contracts). Rust: commands for list/create/read/write/rename/trash in the documents folder, with the path check and safe writes (see Design). Remove `read_file`/`write_file`.
-- Still **one document on screen** (tabs come in W2), but it lives in the store: typing autosaves it; **New (+)** creates a new document and shows it, the previous one stays in the folder; **Open…** starts in the documents folder; **Example** creates a new document with the example text. A file opened from elsewhere (launch argument, second start, "Open with", Open…) is shown and autosaved at its own place.
-- File names follow the heading (see Contracts).
-- **Remove the unsaved-changes machinery from T4:** `ask_unsaved`, `unsaved.ts`, the dirty state, `kalkuel:dirty`, the `•` in the title, `apps/web/e2e/unsaved.spec.ts`. Replace its tests with autosave tests. `⌘S` saves right away; Save as… stays.
-- **Migration, so nothing is lost:** on first start of the new version, if `localStorage` has a document (`kalkuel:doc`) that is not empty and not the unchanged example, it becomes a document in the store (name from its heading). Then `kalkuel:doc`/`kalkuel:name`/`kalkuel:dirty` are removed. Test it.
+### A1 · Colour themes and accent — Sonnet · `desktop`
+- `appearance.ts` with the settings and the five built-in themes (see Contracts). Today's look is `kalkuel` and must not change (the existing reference screenshots stay as they are).
+- Check `style.css` for colours that are not tokens and move them to tokens, so a theme really changes everything (editor, toolbar, tab bar, status bar, popovers, the `desktop-mac` bar).
+- The Theme button opens the **Appearance** popover: Mode (Auto / Light / Dark), Theme (list with a small colour preview per theme), Accent (swatches + colour picker + "Theme default"). Changes apply right away and are kept after a reload.
+- View menu (desktop): **Appearance…** (opens the popover), **Mode** (Auto / Light / Dark), **Next Theme**. Remove the old "Theme" item.
+- Tests: web e2e — choosing a theme changes `--bg`/`--text` (computed style); mode and theme survive a reload; `kalkuel:theme` = `dark` becomes mode dark; accent changes the result colour; "Theme default" undoes it. A contrast test: for every built-in theme, light and dark, text on background and result on result background are at least 4.5 : 1.
+- Visual views: `appearance-popover`, `theme-<id>-light` and `theme-<id>-dark` for every built-in theme, `accent-blue`. **Look at them** (AGENTS.md); say in the PR which you looked at.
+- SPEC.md (theme part of the editor section, the desktop menu) and README (one line).
+- **Done when:** the tests and views above exist and pass, today's screenshots are unchanged, and `npm run ci` is green.
+
+### A2 · Type — Sonnet · `desktop`
+- In the Appearance popover: **Font** (Sans / Serif / Mono, each label shown in its own font), **Size** (− 16 px +), **Line spacing** (Compact / Normal / Relaxed). Only the editor changes (see Contracts); the result column stays aligned with its line.
+- Shortcuts `⌘+`/`Ctrl++` bigger, `⌘−`/`Ctrl+−` smaller, `⌘0`/`Ctrl+0` back to 16 px. In the View menu as Bigger / Smaller / Actual Size. On the desktop the webview's own zoom must not react to these keys any more.
+- Tests: web e2e — font, size and spacing change the computed style of `.cm-scroller` and survive a reload; the shortcuts change the size and stop at 12 and 24; results stay on their line at 24 px and in mono.
+- Visual views: `type-serif`, `type-mono`, `type-24-relaxed`, `type-12-compact`. Look at them.
+- SPEC.md, README if needed.
+- **Done when:** the tests and views above exist and pass and `npm run ci` is green.
+
+### A3 · Own themes — Sonnet · `desktop`
+- The theme check from the Contracts in `appearance.ts` (one function, used by desktop and browser).
+- Desktop: Rust commands `themes_list` (file names + content of `*.json` in `<documents folder>/Themes/`) and `themes_reveal` (opens the folder in Finder / the file manager, creating it if needed). The list is read on start and again when the window gets focus, so a theme edited in another app shows up without restart. If the active own theme disappears, the default theme is used.
+- The Appearance popover lists own themes below the built-in ones. Below the list: desktop **Show Themes Folder** and **Save Current as Theme…** (writes the current colours, including a chosen accent, as `<name>.json` into the folder, so users have a file to start from). Browser: **Import Theme…** (file picker, stored in IndexedDB) and remove (×) per imported theme.
+- An invalid file never breaks the page: it is skipped, and the popover shows which file and why.
 - Tests:
-  - Rust unit tests: names (heading, first line, markup, forbidden characters, length, ` 2`), path check (outside the folder → error, opened file → ok), safe write.
-  - Web e2e: text survives a reload; New keeps the old document (`list()` has both); a heading change renames; migration from `localStorage`.
-  - Desktop e2e (with `KALKUEL_DOCS_DIR`): typing creates `<heading>.md` in the folder with the text; New creates a second file; a launched external file gets the edit written to its own path.
-- SPEC.md: rewrite "5. Files & export" and the "Unsaved changes" part of "Desktop app". README: one short paragraph on where documents live.
-- **Done when:** the tests above pass, nothing of the T4 unsaved dialog is left, and `npm run ci` is green.
+  - Rust unit tests: only `*.json` directly in `Themes/` are listed; paths outside → error; files over 64 KB skipped.
+  - Web e2e: import a valid theme → it is listed and applies; invalid files (unknown token, `url(…)`, `red; }`, broken JSON) are rejected with the notice and change nothing; a removed active theme falls back to the default.
+  - Desktop e2e (with `KALKUEL_DOCS_DIR`): a JSON file in `Themes/` appears in the popover and applies; Save Current as Theme writes a file that the check accepts.
+- Visual view: `theme-custom` (an imported theme) and `appearance-popover-custom` (list with own themes and a rejected file). Look at them.
+- SPEC.md (theme file format, with an example) and README (a short "Own themes" paragraph with the example file).
+- **Done when:** the tests and views above exist and pass and `npm run ci` is green.
 
-### W2 · Tabs — Sonnet · `desktop`
-- A tab bar directly under the toolbar, in the browser and the app. One tab per open document: its name without `.md`; files from elsewhere get a small icon and their path as tooltip. Active tab highlighted. Too many tabs → the bar scrolls horizontally and keeps the active tab visible.
-- **+** (and `⌘T`/`Ctrl+T`) opens a new document in a new tab. Close with the tab's `×`, middle click, `⌘W`/`Ctrl+W`. Closing the last tab opens a new empty one (the window stays). A document that was never written to (empty) is deleted when its tab closes.
-- Switch with a click, `⌃Tab`/`⌃⇧Tab`, `⌘1`…`⌘9`. `⌘⇧T` reopens the last closed tab.
-- Open… and Example open a new tab (or switch to the tab if that file is already open).
-- Each tab keeps its own editor state (undo, cursor, scroll; see Design).
-- **Tabs come back after a restart:** open tabs and the active tab are saved in the workspace state.
-- Window title: `<active name> – Kalkül`. Desktop menu File: New Tab, Close Tab, Reopen Closed Tab (same functions as the shortcuts).
-- macOS: the traffic lights stay in the toolbar row; the tab bar is below it. Check that `.desktop-mac` still looks right.
-- Tests: web e2e for each action above (incl. restart = reload), desktop e2e: two tabs, switch, restart → both back. Visual views in `visual.spec.ts`: `tabs-light`, `tabs-dark`, `tabs-many` (overflow), `tabs-desktop-mac`; reference images via the `update-screenshots` label or on Linux. **Look at them** (AGENTS.md) and say in the PR that the macOS window still needs a look on a Mac.
-- **Done when:** the tests and views above exist and pass, and `npm run ci` is green.
-
-### W3 · Files from elsewhere, rename, trash — Sonnet · `desktop`
-- Files from elsewhere (Open…, launch argument, second start, "Open with", `kalkuel open`) open as a tab, or switch to it if it is already open. They are autosaved in place and never renamed automatically. Closing the tab only removes it from the tab bar.
-- **Open Recent** (File menu and a toolbar dropdown next to Open): the last 10 documents, from the folder and from elsewhere. Missing files are skipped.
-- **Rename:** double-click a tab name → edit in place; Enter renames the file (Escape cancels). A name set by hand stops automatic renaming for that document. Also in the tab's context menu.
-- **Move to Trash** (tab context menu): desktop moves the file to the system trash (the `trash` crate) and closes the tab; browser asks with `confirm()` and deletes the document.
-- **Changed on disk:** before writing, compare the file's modification time with the one Kalkül read. If someone else changed it and the tab has no pending edits, reload it. If both changed, keep both: write Kalkül's text as `<name> (Kalkül).md` next to it, open that in a tab, and show a short notice.
-- Desktop File menu: **Choose Documents Folder…** (native folder dialog; stored in the workspace state; open tabs from the old folder stay open).
-- Browser: Chrome/Edge keep the file handle (in IndexedDB) and save in place; other browsers import the file as a new document in the store and say so in a short notice.
-- Tests: web e2e (rename, trash, Open Recent, import in a browser without file handles), desktop e2e (external file autosaved and not renamed, rename on disk, changed-on-disk reload), Rust unit tests (trash path check, conflict name).
-- SPEC.md and README updated.
-- **Done when:** the tests above pass and `npm run ci` is green.
+### A4 · Minimap — Sonnet · `desktop`
+- `minimap.ts`: a CodeMirror extension that draws the whole document into a `<canvas>` at the right edge (see Contracts). Either use a maintained package that fits (e.g. `@replit/codemirror-minimap`, if it supports the custom look below and is MIT-licensed) or write it; say in the PR which and why.
+- Look: each line as thin blocks in the text colour, headings bolder, lines with a result get a small mark in the result colour on the right. The visible part is a box in `--accent-soft`. Colours come from the CSS tokens, so the minimap follows theme and mode.
+- Click → that part of the document is shown; drag the box → scroll. It redraws when the document, the theme or the active tab changes, and stays fast with 5,000 lines (draw only when something changed, at most once per frame).
+- Toggle **Minimap** next to Preview and Results in the toolbar, and in the View menu. On by default; the setting is kept (`minimap` in `kalkuel:appearance`). Hidden below 760 px window width.
+- Tests: web e2e — the minimap is visible by default and hides with the toggle (kept after reload); a click in the lower half of the minimap scrolls the editor down; the visible box moves when the editor scrolls; hidden at 700 px width; a 5,000-line document scrolls without long tasks (> 200 ms).
+- Visual views: `minimap-light`, `minimap-dark`, `minimap-desktop-mac`. Look at them, and say in the PR that the macOS window still needs a look on a Mac.
+- SPEC.md and README.
+- **Done when:** the tests and views above exist and pass and `npm run ci` is green.
 
 ## Tests
 
 | Level | Where | What | Runs |
 |---|---|---|---|
-| Engine | `packages/engine/test/*.test.ts` | document in → displayed text out | `npm test` |
-| CLI | `apps/cli/test/cli.test.ts` | the built `kalkuel` as a real process | `npm test` |
-| Rust | `apps/desktop/src-tauri` (`cargo test`) | names, path check, safe write, trash, conflicts | `npm run desktop:check` |
-| Web e2e (Playwright) | `apps/web/e2e/*.spec.ts` | the editor in Chromium, store in IndexedDB; visual views in `visual.spec.ts` | `npm run test:e2e` |
-| Desktop e2e | `apps/desktop/e2e/run.mjs` | the real app via `tauri-driver` on Linux, documents folder via `KALKUEL_DOCS_DIR` | `npm run test:desktop` |
+| Engine | `packages/engine/test/*.test.ts` | unchanged | `npm test` |
+| Rust | `apps/desktop/src-tauri` (`cargo test`) | themes folder listing and path check | `npm run desktop:check` |
+| Web e2e (Playwright) | `apps/web/e2e/*.spec.ts` | settings, themes, contrast, type, theme files, minimap; visual views in `visual.spec.ts` | `npm run test:e2e` |
+| Desktop e2e | `apps/desktop/e2e/run.mjs` | own themes from the `Themes` folder | `npm run test:desktop` |
 | Everything | `.github/workflows/ci.yml`, pipeline gate | all of the above | `npm run ci` |
 
-Each step writes its own tests. The desktop e2e runner starts every test with a clean data directory; give every test its own `KALKUEL_DOCS_DIR` too, and end every app process a test started (AGENTS.md, #47).
+New visual views need reference images: on Linux (the pipeline) with `--update-snapshots=all`, elsewhere with the `update-screenshots` label (AGENTS.md).
 
 ## Not part of this roadmap
 
-Folders inside the documents folder, full-text search, sync between devices (beyond what iCloud/Dropbox do with the folder), merging conflicting edits, export to HTML/PDF, a sidebar.
+Themes per document, a theme editor with colour pickers for every token, sharing or downloading themes from the web, changing the toolbar's font or size, syntax colours per Markdown element beyond the existing tokens, a minimap in the CLI.
