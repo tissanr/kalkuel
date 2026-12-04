@@ -1,0 +1,1 @@
+- 2026-12-04 · web · The Appearance popover stays inside the window when the toolbar wraps or the window is short (it scrolls)

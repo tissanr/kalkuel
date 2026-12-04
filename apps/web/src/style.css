@@ -473,7 +473,9 @@ svg {
 .popover {
   position: fixed;
   z-index: 20;
-  width: 300px;
+  width: min(300px, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 14px 14px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;

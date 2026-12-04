@@ -450,6 +450,20 @@ async function saveCurrent(name: string) {
   await loadOwn();
 }
 
+/** Below the Theme button, inside the window. The button sits on the right, but moves to the
+ * left when the toolbar wraps: the popover lines up with whichever edge of the button keeps it
+ * in the window, and scrolls if the window is too short. */
+function placePopover() {
+  if (!pop) return;
+  const m = 8;
+  const r = document.getElementById('btn-theme')!.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const left = r.right - w >= m ? r.right - w : r.left;
+  pop.style.left = `${Math.max(m, Math.min(left, window.innerWidth - w - m))}px`;
+  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.maxHeight = `${Math.max(120, window.innerHeight - r.bottom - 6 - m)}px`;
+}
+
 function closePopover() {
   saving = false;
   info = '';
@@ -457,6 +471,7 @@ function closePopover() {
   pop = null;
   document.removeEventListener('mousedown', outside, true);
   document.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('resize', placePopover);
 }
 function outside(e: MouseEvent) {
   const t = e.target as Node;
@@ -480,9 +495,8 @@ export function togglePopover(open = !pop) {
   pop.setAttribute('aria-label', 'Appearance');
   document.body.append(pop);
   renderPopover();
-  const r = document.getElementById('btn-theme')!.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 6}px`;
-  pop.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  placePopover();
+  window.addEventListener('resize', placePopover);
   pop.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
