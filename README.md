@@ -33,7 +33,7 @@ npm run build      # production build to apps/web/dist
 ## Structure
 
 - `packages/engine` – calculation engine without UI (lexer, parser, units, currencies, Markdown line detection)
-- `apps/web` – editor (Vite + CodeMirror 6) with live preview, result column, autocompletion, light/dark theme
+- `apps/web` – editor (Vite + CodeMirror 6) with live preview, result column, autocompletion, colour themes (light/dark) and accent colour
 - `apps/cli` – the `kalkuel` command (see below)
 - `apps/desktop` – the desktop app: Tauri 2 around the `apps/web` build (see below)
 

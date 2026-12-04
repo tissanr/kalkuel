@@ -12,7 +12,10 @@
     />
     <script>
       try {
-        const t = localStorage.getItem('kalkuel:theme');
+        let t = localStorage.getItem('kalkuel:theme');
+        try {
+          t = JSON.parse(localStorage.getItem('kalkuel:appearance')).mode;
+        } catch {}
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
       } catch {}
     </script>

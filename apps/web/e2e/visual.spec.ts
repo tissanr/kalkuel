@@ -107,3 +107,26 @@ test('calc block, cursor outside and inside', async ({ page }) => {
   await page.locator('.cm-line', { hasText: 'rent * 12' }).click();
   await shot(page, 'fences-editing');
 });
+
+// Colour themes and accent
+const appearance = (o: object) => ({ 'kalkuel:appearance': JSON.stringify(o) });
+for (const id of ['kalkuel', 'sepia', 'nord', 'solarized', 'contrast']) {
+  for (const mode of ['light', 'dark']) {
+    test(`theme ${id}, ${mode}`, async ({ page }) => {
+      await openDoc(page, SAMPLE, appearance({ mode, theme: id }));
+      await shot(page, `theme-${id}-${mode}`);
+    });
+  }
+}
+
+test('accent blue', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', accent: '#2f6fdb' }));
+  await shot(page, 'accent-blue');
+});
+
+test('appearance popover', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', theme: 'nord' }));
+  await page.locator('#btn-theme').click();
+  await expect(page.locator('#appearance')).toBeVisible();
+  await shot(page, 'appearance-popover');
+});

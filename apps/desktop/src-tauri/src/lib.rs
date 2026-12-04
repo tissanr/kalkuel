@@ -183,7 +183,16 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("preview", "Preview", None)?)
         .item(&item("results", "Results", None)?)
-        .item(&item("theme", "Theme", None)?)
+        .separator()
+        .item(&item("appearance", "Appearance…", None)?)
+        .item(
+            &SubmenuBuilder::new(app, "Mode")
+                .item(&item("mode_auto", "Auto", None)?)
+                .item(&item("mode_light", "Light", None)?)
+                .item(&item("mode_dark", "Dark", None)?)
+                .build()?,
+        )
+        .item(&item("next_theme", "Next Theme", None)?)
         .build()?;
     #[cfg(target_os = "macos")]
     {

@@ -13,11 +13,11 @@ import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
 import { store as docs, type Doc, type WorkspaceState } from './store';
+import { initAppearance, nextTheme, setMode, togglePopover, type Mode } from './appearance';
 import sample from './sample.md?raw';
 
 const PREVIEW_KEY = 'kalkuel:preview';
 const RESULTS_KEY = 'kalkuel:results';
-const THEME_KEY = 'kalkuel:theme';
 /** Before the workspace, the one document lived in localStorage under these keys. */
 const OLD_KEYS = ['kalkuel:doc', 'kalkuel:name', 'kalkuel:dirty'];
 /** Autosave this long after the last change. */
@@ -467,40 +467,6 @@ function applyResults() {
   ($('tg-results') as HTMLInputElement).checked = resultsOn;
 }
 
-// Theme: auto (follows the system) → light → dark
-type Theme = 'auto' | 'light' | 'dark';
-const themes: Record<Theme, { icon: string; label: string; next: Theme }> = {
-  auto: {
-    icon: '<circle cx="8" cy="8" r="5.75"/><path d="M8 2.25v11.5A5.75 5.75 0 0 0 8 2.25z" fill="currentColor"/>',
-    label: 'Auto',
-    next: 'light',
-  },
-  light: {
-    icon: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/>',
-    label: 'Light',
-    next: 'dark',
-  },
-  dark: { icon: '<path d="M13.5 9.6A5.75 5.75 0 1 1 6.4 2.5a4.5 4.5 0 0 0 7.1 7.1z"/>', label: 'Dark', next: 'auto' },
-};
-const savedTheme = store.get(THEME_KEY);
-let theme: Theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'auto';
-
-function applyTheme() {
-  const root = document.documentElement;
-  if (theme === 'auto') delete root.dataset.theme;
-  else root.dataset.theme = theme;
-  const t = themes[theme];
-  const btn = $('btn-theme');
-  btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${t.icon}</svg><span class="label">${t.label}</span>`;
-  btn.setAttribute('aria-label', `Theme: ${t.label}`);
-  btn.title = `Theme: ${t.label} – click for ${themes[t.next].label}`;
-}
-
-function cycleTheme() {
-  theme = themes[theme].next;
-  store.set(THEME_KEY, theme);
-  applyTheme();
-}
 function setPreview(on: boolean) {
   previewOn = on;
   store.set(PREVIEW_KEY, on ? 'on' : 'off');
@@ -512,8 +478,6 @@ function setResults(on: boolean) {
   store.set(RESULTS_KEY, on ? 'on' : 'off');
   applyResults();
 }
-
-$('btn-theme').addEventListener('click', cycleTheme);
 
 $('btn-new').addEventListener('click', newCmd);
 $('btn-open').addEventListener('click', openCmd);
@@ -558,7 +522,7 @@ document.addEventListener('visibilitychange', () => document.hidden && void save
 window.addEventListener('focus', () => queue('Could not reload the file', checkDisk));
 
 applyResults();
-applyTheme();
+initAppearance();
 // Desktop on macOS: the traffic lights sit inside the toolbar (see style.css)
 if (inTauri && /Mac/.test(navigator.platform)) {
   document.documentElement.classList.add('desktop-mac');
@@ -577,7 +541,9 @@ onMenuCommand((id) => {
   else if (id === 'save_as') saveAsCmd();
   else if (id === 'preview') setPreview(!previewOn);
   else if (id === 'results') setResults(!resultsOn);
-  else if (id === 'theme') cycleTheme();
+  else if (id === 'appearance') togglePopover(true);
+  else if (id.startsWith('mode_')) setMode(id.slice(5) as Mode);
+  else if (id === 'next_theme') nextTheme();
 });
 onOpenRequest((doc) => queue('Could not open file', () => show(doc)));
 onCloseRequest(() => void save().finally(() => invoke('exit_app')));
