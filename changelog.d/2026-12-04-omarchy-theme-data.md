@@ -1,0 +1,1 @@
+- 2026-12-04 · web · Omarchy theme data (24 themes, MIT) and the script that fetches it from a pinned commit, for roadmap step A5
