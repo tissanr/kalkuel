@@ -57,6 +57,37 @@ test('the popover closes on an outside click', async ({ page }) => {
   await expect(page.locator('#appearance')).toHaveCount(0);
 });
 
+// The theme button moves to the left when the toolbar wraps; the popover must stay in the window.
+for (const [width, height] of [[1280, 800], [900, 700], [760, 600], [700, 600], [600, 500], [390, 700], [800, 360]]) {
+  test(`the popover fits in the window at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openDoc(page, '1 + 1');
+    await page.locator('#btn-theme').click();
+    const pop = page.locator('#appearance');
+    await expect(pop).toBeVisible();
+    const b = (await pop.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(width);
+    expect(b.y + b.height).toBeLessThanOrEqual(height);
+    // everything inside can be reached (the popover scrolls if the window is short)
+    const last = pop.locator('button').last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+  });
+}
+
+test('the popover stays in the window when the Theme button sits on the left', async ({ page }) => {
+  await openDoc(page, '1 + 1');
+  // where the toolbar wraps depends on fonts and the file name; put the button on the left directly
+  await page.addStyleTag({ content: '.bar button.theme { order: -1; }' });
+  await page.locator('#btn-theme').click();
+  const b = (await page.locator('#appearance').boundingBox())!;
+  const btn = (await page.locator('#btn-theme').boundingBox())!;
+  expect(b.x).toBeGreaterThanOrEqual(0);
+  expect(b.x).toBeLessThanOrEqual(btn.x + 1);
+});
+
 // Type: font, size, line spacing
 const scroller = (page: Page) =>
   page.locator('.cm-scroller').evaluate((el) => {
