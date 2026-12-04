@@ -130,6 +130,26 @@ const tests = {
     assert.ok(files(docs).includes('One.md'), `One.md gone: ${files(docs)}`);
     assert.equal(readFileSync(join(docs, 'One.md'), 'utf8'), '# One');
   },
+  async 'two tabs, switch, restart: both tabs are back'(b, _file, _env, docs) {
+    await type(b, '# One');
+    await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
+    await b.$('#tab-new').click();
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'Untitled.md', { timeoutMsg: 'no new tab' });
+    await append(b, '# Two');
+    await b.waitUntil(() => existsSync(join(docs, 'Two.md')), { timeoutMsg: `no Two.md: ${files(docs)}` });
+    const names = () => b.execute(() => [...document.querySelectorAll('.tab-name')].map((t) => t.textContent).join());
+    await b.waitUntil(async () => (await names()) === 'Welcome to Kalkül,One,Two', {
+      timeoutMsg: `tabs: ${await names()}`,
+    });
+    await b.keys(['Control', '1']); // switch to the first tab
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'Welcome to Kalkül.md', { timeoutMsg: 'no switch' });
+    await (await b.$$('.tab'))[1].click();
+    await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'One.md', { timeoutMsg: 'click did not switch' });
+    await b.refresh(); // restart of the page: same workspace state
+    await ready(b);
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'One.md');
+    assert.equal(await names(), 'Welcome to Kalkül,One,Two');
+  },
 };
 
 // Tests started with a file on the command line.

@@ -47,6 +47,14 @@ export function storedDocs(page: Page) {
   );
 }
 
+/** Ctrl+T: waits until the new, empty document is on screen, so that typing goes into it. */
+export async function newTab(page: Page) {
+  const before = await page.locator('.tab').count();
+  await page.keyboard.press('Control+t');
+  await expect(page.locator('.tab')).toHaveCount(before + 1);
+  await expect(page.locator('.cm-placeholder')).toBeVisible();
+}
+
 /** Result shown in the result column for the line whose source is exactly `src`. */
 export function resultOf(page: Page, src: string) {
   return page.locator('.cm-line', { hasText: src }).first().locator('.cm-calc-result');

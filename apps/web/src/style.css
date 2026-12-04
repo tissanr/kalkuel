@@ -329,6 +329,93 @@ svg {
   transform: translateX(12px);
 }
 
+/* --------------------------------------------------------------------- Tabs */
+.tabbar {
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bar);
+  user-select: none;
+}
+#tabs {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 200px;
+  padding: 0 6px 0 14px;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tab-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tab-ext {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.tab-close,
+#tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tab-close {
+  width: 18px;
+  height: 18px;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+}
+.tab:hover .tab-close,
+.tab.active .tab-close {
+  opacity: 1;
+}
+.tab-close:hover,
+#tab-new:hover {
+  color: var(--text);
+  background: var(--border);
+}
+#tab-new {
+  width: 26px;
+  height: 26px;
+  margin: 4px 8px;
+}
+#tab-new svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* ------------------------------------------------------------------- Editor */
 #editor {
   flex: 1;

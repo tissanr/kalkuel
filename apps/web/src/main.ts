@@ -12,7 +12,7 @@ import { calc, recompute } from './calc';
 import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
-import { store as docs, type Doc } from './store';
+import { store as docs, type Doc, type WorkspaceState } from './store';
 import sample from './sample.md?raw';
 
 const PREVIEW_KEY = 'kalkuel:preview';
@@ -100,7 +100,7 @@ function save(): Promise<void> {
       failed = false;
       if (current !== doc) return;
       setCurrent(saved);
-      if (saved.id !== doc.id) await docs.saveState({ active: saved.id });
+      if (saved.id !== doc.id) await saveWorkspace();
     } catch (e) {
       if (current === doc) pending = true; // written again with the next change or save
       console.error(e);
@@ -111,25 +111,136 @@ function save(): Promise<void> {
   return saving;
 }
 
+/** One open document with its own editor state (undo history, cursor) and scroll position. */
+type Tab = { doc: Doc; state: EditorState; scroll: number };
+let tabs: Tab[] = [];
+let activeTab: Tab | null = null;
+let closedIds: string[] = []; // most recently closed last
+let workspace: WorkspaceState = {};
+
 /** `name.md – Kalkül` (also the native window title). */
 function setCurrent(doc: Doc) {
   current = doc;
+  if (activeTab) activeTab.doc = doc;
   $('filename').textContent = doc.name;
   $('filename').title = doc.external ? doc.id : '';
   const title = `${doc.name} – Kalkül`;
   document.title = title;
   if (inTauri) void invoke('set_title', { title });
+  renderTabs();
 }
 
-/** Saves the document on screen, then shows `doc`. Stays on the current one if that save fails. */
-async function show(doc: Doc, text?: string) {
-  text ??= await docs.read(doc.id);
-  await save(); // last: also writes what was typed while `doc` was read
-  if (pending && current) throw new Error(`${current?.name} could not be saved`);
-  setCurrent(doc);
-  view.setState(makeState(text));
-  await docs.saveState({ active: doc.id });
+const saveWorkspace = () =>
+  docs.saveState({ ...workspace, active: current?.id, tabs: tabs.map((t) => t.doc.id), closed: closedIds.slice(-20) });
+
+/** Shows `tab` in the editor (the one on screen has been saved and stashed by the caller). */
+async function activate(tab: Tab) {
+  activeTab = tab;
+  setCurrent(tab.doc);
+  view.setState(tab.state);
+  // the stashed state may predate the Live Preview switch and fresh exchange rates
+  view.dispatch({ effects: [previewCompartment.reconfigure(livePreview(previewOn)), recompute.of(null)] });
+  view.scrollDOM.scrollTop = tab.scroll;
+  await saveWorkspace();
   view.focus();
+}
+
+/** Writes what is pending and keeps the editor state of the tab on screen. Throws if the save failed. */
+async function leave() {
+  await save();
+  if (pending && current) throw new Error(`${current.name} could not be saved`);
+  if (activeTab) {
+    activeTab.state = view.state;
+    activeTab.scroll = view.scrollDOM.scrollTop;
+  }
+}
+
+/** Shows `doc` in its tab, opening one if needed. Stays on the current one if that save fails. */
+async function show(doc: Doc, text?: string) {
+  let tab = tabs.find((t) => t.doc.id === doc.id);
+  if (!tab) tab = { doc, state: makeState(text ?? (await docs.read(doc.id))), scroll: 0 };
+  if (tab === activeTab) return;
+  await leave();
+  if (!tabs.includes(tab)) tabs.push(tab);
+  closedIds = closedIds.filter((id) => id !== doc.id);
+  await activate(tab);
+}
+
+async function closeTab(tab: Tab) {
+  if (tab === activeTab) await leave();
+  const i = tabs.indexOf(tab);
+  if (i < 0) return;
+  const text = tab.state.doc.toString();
+  tabs.splice(i, 1);
+  if (text === '') await docs.trash(tab.doc.id).catch(console.error); // never written to: nothing to keep
+  else closedIds.push(tab.doc.id);
+  if (tab !== activeTab) {
+    renderTabs();
+    await saveWorkspace();
+  } else if (tabs.length) {
+    await activate(tabs[Math.min(i, tabs.length - 1)]);
+  } else {
+    activeTab = null;
+    await newDoc();
+  }
+}
+
+/** ⌘⇧T: the last closed tab that still exists. */
+async function reopenTab() {
+  const list = await docs.list();
+  while (closedIds.length) {
+    const doc = list.find((d) => d.id === closedIds.pop());
+    if (doc) return show(doc);
+  }
+}
+
+async function switchBy(step: number) {
+  if (tabs.length < 2 || !activeTab) return;
+  await show(tabs[(tabs.indexOf(activeTab) + step + tabs.length) % tabs.length].doc);
+}
+
+// Tab actions run one after the other, so quick clicks cannot interleave
+let busy: Promise<unknown> = Promise.resolve();
+const queue = (what: string, fn: () => Promise<unknown>) => {
+  busy = busy.then(fn).catch(report(what));
+};
+
+function renderTabs() {
+  const bar = $('tabs');
+  bar.replaceChildren(
+    ...tabs.map((tab) => {
+      const el = document.createElement('div');
+      el.className = 'tab' + (tab === activeTab ? ' active' : '');
+      el.setAttribute('role', 'tab');
+      el.setAttribute('aria-selected', String(tab === activeTab));
+      if (tab.doc.external) {
+        el.title = tab.doc.id;
+        el.insertAdjacentHTML(
+          'beforeend',
+          '<svg class="tab-ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1"/></svg>',
+        );
+      }
+      const name = document.createElement('span');
+      name.className = 'tab-name';
+      name.textContent = tab.doc.name.replace(/\.md$/i, '');
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'tab-close';
+      x.title = 'Close tab';
+      x.setAttribute('aria-label', 'Close tab');
+      x.textContent = '×';
+      x.addEventListener('click', (e) => {
+        e.stopPropagation();
+        queue('Could not close the tab', () => closeTab(tab));
+      });
+      el.append(name, x);
+      el.addEventListener('mousedown', (e) => e.button === 1 && e.preventDefault());
+      el.addEventListener('auxclick', (e) => e.button === 1 && queue('Could not close the tab', () => closeTab(tab)));
+      el.addEventListener('click', () => queue('Could not switch tabs', () => show(tab.doc)));
+      return el;
+    }),
+  );
+  bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +250,7 @@ const report = (what: string) => (e: unknown) => {
   if (!isAbort(e)) alert(`${what}: ${e}`);
 };
 
-/** New (+) and Example: a new document in the store; the previous one stays. */
+/** New (+) and Example: a new document in a new tab; the previous one stays. */
 async function newDoc(text = '') {
   await show(await docs.create(text), text);
 }
@@ -157,8 +268,10 @@ async function saveAs() {
   await saveFileAs(view.state.doc.toString(), current?.name ?? 'Untitled.md');
 }
 
-const newCmd = () => void newDoc().catch(report('Could not create a document'));
-const openCmd = () => void openDoc().catch(report('Could not open file'));
+const newCmd = () => queue('Could not create a document', () => newDoc());
+const openCmd = () => queue('Could not open file', openDoc);
+const closeCmd = () => activeTab && queue('Could not close the tab', () => closeTab(activeTab!));
+const reopenCmd = () => queue('Could not reopen the tab', reopenTab);
 const saveAsCmd = () => void saveAs().catch(report('Could not save file'));
 
 function applyResults() {
@@ -220,7 +333,8 @@ $('btn-save').addEventListener('click', () => void save());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
 $<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
 $<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
-$('btn-sample').addEventListener('click', () => void newDoc(sample).catch(report('Could not create a document')));
+$('btn-sample').addEventListener('click', () => queue('Could not create a document', () => newDoc(sample)));
+$('tab-new').addEventListener('click', newCmd);
 
 window.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
@@ -232,6 +346,20 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'o') {
     e.preventDefault();
     openCmd();
+  } else if (k === 't') {
+    e.preventDefault();
+    if (e.shiftKey) reopenCmd();
+    else newCmd();
+  } else if (k === 'w') {
+    e.preventDefault();
+    closeCmd();
+  } else if (e.key === 'Tab' && e.ctrlKey) {
+    e.preventDefault();
+    queue('Could not switch tabs', () => switchBy(e.shiftKey ? -1 : 1));
+  } else if (/^[1-9]$/.test(k) && !e.shiftKey && !e.altKey) {
+    const n = Number(k);
+    e.preventDefault();
+    queue('Could not switch tabs', async () => tabs[n - 1] && show(tabs[n - 1].doc));
   }
 });
 // leaving the page, or the window going to the background: write what is pending
@@ -247,6 +375,8 @@ if (inTauri && /Mac/.test(navigator.platform)) {
 }
 onMenuCommand((id) => {
   if (id === 'new') newCmd();
+  else if (id === 'close_tab') closeCmd();
+  else if (id === 'reopen_tab') reopenCmd();
   else if (id === 'open') openCmd();
   else if (id === 'save') void save();
   else if (id === 'save_as') saveAsCmd();
@@ -254,7 +384,7 @@ onMenuCommand((id) => {
   else if (id === 'results') setResults(!resultsOn);
   else if (id === 'theme') cycleTheme();
 });
-onOpenRequest((doc) => void show(doc).catch(report('Could not open file')));
+onOpenRequest((doc) => queue('Could not open file', () => show(doc)));
 onCloseRequest(() => void save().finally(() => invoke('exit_app')));
 
 // ---------------------------------------------------------------------------
@@ -279,11 +409,18 @@ async function migrate(): Promise<Doc | null> {
 async function start() {
   const migrated = await migrate();
   const first = (await launchFile()) ?? migrated;
-  if (first) return show(first);
-  const { active } = await docs.state();
+  workspace = await docs.state();
+  closedIds = workspace.closed ?? [];
   const list = await docs.list();
-  const last = list.find((d) => d.id === active) ?? list[0];
-  return last ? show(last) : newDoc(sample);
+  for (const id of workspace.tabs ?? [workspace.active ?? list[0]?.id]) {
+    const doc = list.find((d) => d.id === id);
+    if (!doc || tabs.some((t) => t.doc.id === id)) continue;
+    const text = await docs.read(id).catch(() => null);
+    if (text !== null) tabs.push({ doc, state: makeState(text), scroll: 0 });
+  }
+  if (first) return show(first);
+  const tab = tabs.find((t) => t.doc.id === workspace.active) ?? tabs[tabs.length - 1];
+  return tab ? activate(tab) : newDoc(sample);
 }
 
 const toTop = () => (view.scrollDOM.scrollTop = 0);
