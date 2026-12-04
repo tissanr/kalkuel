@@ -164,10 +164,13 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         .item(&item("save", "Save", None)?)
         .item(&item("save_as", "Save as…", None)?)
         .separator()
-        .item(&item("choose_folder", "Choose Documents Folder…", None)?)
-        .separator()
-        .item(&item("quit", "Quit", None)?)
-        .build()?;
+        .item(&item("choose_folder", "Choose Documents Folder…", None)?);
+    // ⌘Q / Ctrl+Q goes through the page like closing the window (it saves first, then exits).
+    // On macOS it sits in the app menu (Kalkül), with About, Hide etc.; elsewhere at the end of File.
+    let quit = item("quit", QUIT_LABEL, Some(QUIT_ACCELERATOR))?;
+    #[cfg(not(target_os = "macos"))]
+    let file = file.separator().item(&quit);
+    let file = file.build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo()
         .redo()
@@ -182,8 +185,32 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         .item(&item("results", "Results", None)?)
         .item(&item("theme", "Theme", None)?)
         .build()?;
+    #[cfg(target_os = "macos")]
+    {
+        let app_menu = SubmenuBuilder::new(app, "Kalkül")
+            .about(None)
+            .separator()
+            .services()
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .item(&quit)
+            .build()?;
+        MenuBuilder::new(app)
+            .items(&[&app_menu, &file, &edit, &view])
+            .build()
+    }
+    #[cfg(not(target_os = "macos"))]
     MenuBuilder::new(app).items(&[&file, &edit, &view]).build()
 }
+
+const QUIT_ACCELERATOR: &str = "CmdOrCtrl+Q";
+#[cfg(target_os = "macos")]
+const QUIT_LABEL: &str = "Quit Kalkül";
+#[cfg(not(target_os = "macos"))]
+const QUIT_LABEL: &str = "Quit";
 
 #[tauri::command]
 fn exit_app(app: AppHandle) {
