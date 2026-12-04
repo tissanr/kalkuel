@@ -7,6 +7,7 @@ Today Kalkül has one look in light and dark (and Auto, which follows the system
 - **Type:** editor font (sans, serif, mono), size and line spacing.
 - **Own themes:** a theme is a small JSON file. On the desktop the files live in a `Themes` folder inside the documents folder; the browser imports them.
 - **Minimap** at the right window edge, like VS Code: the whole document in tiny print, the visible part marked, click or drag to scroll.
+- **Omarchy themes** (added 2026-12-04): all colour themes of [Omarchy](https://github.com/omacom/omarchy) (MIT) are built in, Omarchy `colors.toml` files can be imported as own themes, and on a Linux system with Omarchy Kalkül can follow the system theme. Omarchy themes are dark or light only: choosing one switches the mode to match.
 - **Where:** the Theme button in the toolbar opens an *Appearance* popover; the View menu has the same items. The minimap is a toggle next to Preview and Results.
 
 Earlier roadmaps: [exact decimal arithmetic](CHANGELOG.md) (D0–D6), [`kalkuel` CLI and desktop app](docs/roadmaps/2026-12-app-cli.md) (C1–C3, T1–T6), [Workspace](docs/roadmaps/2026-12-workspace.md) (W1–W3).
@@ -19,6 +20,7 @@ Earlier roadmaps: [exact decimal arithmetic](CHANGELOG.md) (D0–D6), [`kalkuel`
 | A2 | Type: font, size, line spacing, zoom shortcuts | Sonnet | web e2e + visual views | |
 | A3 | Own themes from JSON files (desktop folder, browser import) | Sonnet | web e2e, desktop e2e, Rust unit tests | |
 | A4 | Minimap | Sonnet | web e2e + visual views | |
+| A5 | Omarchy themes: built in, `colors.toml` import, follow the system theme on Omarchy Linux | Sonnet | web e2e + visual views, desktop e2e, Rust unit tests | |
 
 **Model choice:** Sonnet for all steps. Nothing here touches the user's documents. The one risk is A3 (text from a file ends up in the page's CSS), which is covered by a strict check and tests.
 
@@ -88,12 +90,36 @@ Every step runs in the pipeline (label `desktop`, because each one changes the n
 - SPEC.md and README.
 - **Done when:** the tests and views above exist and pass and `npm run ci` is green.
 
+### A5 · Omarchy themes — Sonnet · `desktop`
+Omarchy (https://github.com/omacom/omarchy, MIT, default branch `quattro`) has 24 themes in `themes/<id>/`. Each has a `colors.toml` with `accent`, `cursor`, `foreground`, `background`, `selection_foreground`, `selection_background` and `color0` … `color15` (the 16 terminal colours), all `"#rrggbb"`. A theme is light if `colors.toml` has `mode = "light"` or the folder has a file `light.mode`; otherwise dark.
+
+- **One mapping** `fromOmarchy(colors, mode) → Tokens` in `appearance.ts`, used by all three parts below:
+  - `bg` = background, `text` = foreground, `accent` = accent, `selection` = selection_background, `error` = color1, `number` = color3, `unit` = color4, `variable` = color5, `keyword` = color13 (else color5), `result` = color2.
+  - The other tokens (`bar`, `panel`, `ledger`, `ledger-rule`, `heading`, `muted`, `faint`, `border`, `border-strong`, `hover`, `accent-soft`, `result-bg`, `error-bg`, `code-bg`, `active-line`) are mixed from background, foreground and the colour they belong to with fixed `color-mix()` shares, the same for every theme.
+  - If text on background or result on result background is below 4.5 : 1, the mapping moves that colour towards the foreground (or away from the background) in small steps until it reaches 4.5 : 1. So every Omarchy theme passes the contrast test from A1 without hand-tuning.
+- **Built in:** a script `apps/web/scripts/omarchy-themes.mjs` downloads `colors.toml` (and `light.mode`) of every theme from a pinned commit of `quattro` and writes `apps/web/src/themes/omarchy.json` (id, name, mode, raw colours). The JSON is committed; CI never downloads anything. The pinned commit and Omarchy's MIT notice go into `apps/web/src/themes/OMARCHY-LICENSE`; README credits Omarchy.
+- **Popover:** themes in groups *Kalkül*, *Omarchy*, *Own*. The list scrolls and keeps the selected theme in view. Each Omarchy entry shows a small "dark"/"light" tag.
+- **Mode follows the theme:** choosing a dark-only theme sets mode Dark, a light-only one sets Light. While such a theme is active, the mode control shows the fixed mode with a short hint; choosing another mode switches back to the default theme `kalkuel`. Pairs become one theme with both variants (so Auto works): a light theme `<x>-latte` or `<x>-light` joins `<x>` if that exists (today: `catppuccin` + `catppuccin-latte` → "Catppuccin").
+- **Import:** own themes (A3) also accept an Omarchy `colors.toml`: browser Import Theme… takes `.toml`; desktop reads `Themes/<name>.toml` and `Themes/<name>/colors.toml` (with `light.mode`). A small parser for `key = "value"` lines (comments and blank lines allowed, nothing else); every value must be `#rrggbb`; unknown keys are ignored; missing `background`/`foreground` → rejected with the notice from A3.
+- **Follow the system on Omarchy Linux** (desktop, Linux only; nothing changes on macOS/Windows or without Omarchy):
+  - Omarchy is present if `~/.config/omarchy` exists (`KALKUEL_OMARCHY_DIR` overrides `~/.config/omarchy`, and `KALKUEL_OMARCHY_SHARE` overrides `/usr/share/omarchy`, for tests).
+  - Find out from Omarchy's own scripts in the repo (e.g. `bin/omarchy-theme-set`) how the active theme is stored (probably `~/.config/omarchy/current/theme`, a link to the theme folder) and say in the PR what you found.
+  - Rust command `omarchy_themes`: the themes in `<share>/themes/*/` and `<config>/themes/*/` (user wins on the same id) and the active theme's id and colours. It reads only `colors.toml` and `light.mode` there.
+  - The popover offers **Omarchy (system)** at the top of the Omarchy group. With it, Kalkül uses the active Omarchy theme and its mode, and checks again when the window gets focus and every 10 s while it is visible.
+- Tests:
+  - Web e2e: every built-in Omarchy theme applies and passes the contrast test (the A1 test covers all built-in themes); choosing a dark-only theme sets mode Dark and the light one Light; Auto with Catppuccin follows the system scheme (`page.emulateMedia`); importing a valid `colors.toml` works; invalid ones (`#zzz`, `url(…)`, no background, broken lines) are rejected and change nothing.
+  - Rust unit tests: `omarchy_themes` with a fake tree (user theme wins, `light.mode` and `mode = "light"` detected, files other than `colors.toml`/`light.mode` never read, missing folders → empty list).
+  - Desktop e2e (Linux, fake tree via `KALKUEL_OMARCHY_DIR`/`KALKUEL_OMARCHY_SHARE`): the themes appear; with Omarchy (system) chosen, switching the active theme in the fake tree changes Kalkül's colours after a focus or within 10 s.
+- Visual views: `theme-tokyo-night`, `theme-gruvbox`, `theme-catppuccin-light`, `theme-catppuccin-dark`, `theme-white`, `appearance-popover-omarchy`. Look at them.
+- SPEC.md (themes list, mode rule, `colors.toml` import, Omarchy system theme) and README.
+- **Done when:** the tests and views above exist and pass and `npm run ci` is green.
+
 ## Tests
 
 | Level | Where | What | Runs |
 |---|---|---|---|
 | Engine | `packages/engine/test/*.test.ts` | unchanged | `npm test` |
-| Rust | `apps/desktop/src-tauri` (`cargo test`) | themes folder listing and path check | `npm run desktop:check` |
+| Rust | `apps/desktop/src-tauri` (`cargo test`) | themes folder listing and path check, Omarchy theme listing | `npm run desktop:check` |
 | Web e2e (Playwright) | `apps/web/e2e/*.spec.ts` | settings, themes, contrast, type, theme files, minimap; visual views in `visual.spec.ts` | `npm run test:e2e` |
 | Desktop e2e | `apps/desktop/e2e/run.mjs` | own themes from the `Themes` folder | `npm run test:desktop` |
 | Everything | `.github/workflows/ci.yml`, pipeline gate | all of the above | `npm run ci` |
