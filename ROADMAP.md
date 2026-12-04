@@ -34,7 +34,7 @@ The engine does not change. The CLI and the app are thin shells around `packages
 | T4 | Native dialogs, "Open with", one window, `kalkuel open`; ask before unsaved text is replaced | Sonnet | desktop e2e + `apps/cli/test` (`T4`) + web e2e | ✅ #49 |
 | T5 | Native menu, window title; macOS traffic lights in the toolbar | Haiku → Sonnet | desktop e2e | ✅ #50 (position fixed by hand: #52) |
 | T6 | Desktop: code font and start position (found in the visual check of T1) | Sonnet | desktop e2e | ✅ #51 |
-| R1 | Release builds with the release version, Homebrew tap | — (by hand) | `test:scripts`, local `brew install` | this PR |
+| R1 | Release builds with the release version, Homebrew tap | — (by hand) | `test:scripts`, local `brew install` | ✅ #54 |
 
 **Model choice:** Haiku for small changes with a clear template, Sonnet for normal feature work, Opus for T1: a new toolchain (Rust, Tauri, Linux CI) where several things have to fit at once.
 
