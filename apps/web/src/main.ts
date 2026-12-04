@@ -13,7 +13,7 @@ import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
 import { store as docs, type Doc, type WorkspaceState } from './store';
-import { initAppearance, nextTheme, setMode, togglePopover, type Mode } from './appearance';
+import { initAppearance, nextTheme, setMode, togglePopover, zoom, type Mode } from './appearance';
 import sample from './sample.md?raw';
 
 const PREVIEW_KEY = 'kalkuel:preview';
@@ -492,7 +492,10 @@ $('tab-new').addEventListener('click', newCmd);
 window.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
   const k = e.key.toLowerCase();
-  if (k === 's') {
+  if (k === '+' || k === '=' || k === '-' || k === '_' || k === '0') {
+    e.preventDefault();
+    zoom(k === '0' ? 0 : k === '-' || k === '_' ? -1 : 1);
+  } else if (k === 's') {
     e.preventDefault();
     if (e.shiftKey) saveAsCmd();
     else void save();
@@ -543,6 +546,9 @@ onMenuCommand((id) => {
   else if (id === 'results') setResults(!resultsOn);
   else if (id === 'appearance') togglePopover(true);
   else if (id.startsWith('mode_')) setMode(id.slice(5) as Mode);
+  else if (id === 'zoom_in') zoom(1);
+  else if (id === 'zoom_out') zoom(-1);
+  else if (id === 'zoom_reset') zoom(0);
   else if (id === 'next_theme') nextTheme();
 });
 onOpenRequest((doc) => queue('Could not open file', () => show(doc)));

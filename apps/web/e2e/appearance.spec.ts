@@ -57,6 +57,59 @@ test('the popover closes on an outside click', async ({ page }) => {
   await expect(page.locator('#appearance')).toHaveCount(0);
 });
 
+// Type: font, size, line spacing
+const scroller = (page: Page) =>
+  page.locator('.cm-scroller').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { font: s.fontFamily, size: s.fontSize, line: s.lineHeight };
+  });
+
+test('font, size and spacing change the editor and survive a reload', async ({ page }) => {
+  await openDoc(page, '1 + 1', settings({ mode: 'light' }));
+  const before = await scroller(page);
+  await page.locator('#btn-theme').click();
+  await page.locator('[data-font="serif"]').click();
+  await page.locator('[data-zoom="1"]').click();
+  await page.locator('[data-spacing="relaxed"]').click();
+  const after = await scroller(page);
+  expect(after.font).not.toBe(before.font);
+  expect(after.size).toBe('17px');
+  expect(after.line).toBe(`${17 * 1.95}px`);
+  await page.reload();
+  expect(await scroller(page)).toEqual(after);
+  await page.locator('#btn-theme').click();
+  await page.locator('[data-font="mono"]').click();
+  expect((await scroller(page)).font).toContain('JetBrains Mono');
+});
+
+test('size shortcuts change the size and stop at 12 and 24', async ({ page }) => {
+  await openDoc(page, '1 + 1');
+  const size = async () => (await scroller(page)).size;
+  await page.keyboard.press('Control+=');
+  expect(await size()).toBe('17px');
+  await page.keyboard.press('Control+-');
+  await page.keyboard.press('Control+-');
+  expect(await size()).toBe('15px');
+  for (let i = 0; i < 20; i++) await page.keyboard.press('Control+-');
+  expect(await size()).toBe('12px');
+  for (let i = 0; i < 20; i++) await page.keyboard.press('Control+=');
+  expect(await size()).toBe('24px');
+  await page.keyboard.press('Control+0');
+  expect(await size()).toBe('16px');
+});
+
+for (const font of ['sans', 'mono']) {
+  test(`results stay on their line at 24 px, ${font}`, async ({ page }) => {
+    await openDoc(page, '1 + 1\n2 + 2\n3 + 3', settings({ font, size: 24, spacing: 'relaxed' }));
+    for (const src of ['1 + 1', '2 + 2', '3 + 3']) {
+      const line = await page.locator('.cm-line', { hasText: src }).first().boundingBox();
+      const res = await resultOf(page, src).boundingBox();
+      expect(res!.y).toBeGreaterThanOrEqual(line!.y - 1);
+      expect(res!.y + res!.height).toBeLessThanOrEqual(line!.y + line!.height + 1);
+    }
+  });
+}
+
 const IDS = ['kalkuel', 'sepia', 'nord', 'solarized', 'contrast'];
 for (const id of IDS) {
   for (const mode of ['light', 'dark']) {

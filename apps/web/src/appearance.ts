@@ -156,6 +156,18 @@ function save(s: Settings) {
 
 const ACCENT_TOKENS = ['accent', 'accent-soft', 'result', 'result-bg'];
 let applied: string[] = [];
+const FONTS: Record<Settings['font'], { name: string; css: string }> = {
+  sans: { name: 'Sans', css: 'var(--sans)' },
+  serif: { name: 'Serif', css: 'ui-serif, Georgia, serif' },
+  mono: { name: 'Mono', css: 'var(--mono)' },
+};
+const SPACINGS: Record<Settings['spacing'], { name: string; line: string }> = {
+  compact: { name: 'Compact', line: '1.45' },
+  normal: { name: 'Normal', line: '1.7' },
+  relaxed: { name: 'Relaxed', line: '1.95' },
+};
+export const MIN_SIZE = 12;
+export const MAX_SIZE = 24;
 
 /** Sets the theme's tokens (and the accent) on <html>, and the mode as data-theme / colour-scheme. */
 export function apply(s: Settings) {
@@ -174,6 +186,9 @@ export function apply(s: Settings) {
     vars.result = `light-dark(color-mix(in oklab, ${a}, black 12%), color-mix(in oklab, ${a}, white 40%))`;
     vars['result-bg'] = 'color-mix(in oklab, var(--accent) 14%, var(--bg))';
   }
+  root.style.setProperty('--editor-font', FONTS[s.font].css);
+  root.style.setProperty('--editor-size', `${s.size}px`);
+  root.style.setProperty('--editor-line', SPACINGS[s.spacing].line);
   applied = Object.keys(vars);
   for (const [n, v] of Object.entries(vars)) root.style.setProperty(`--${n}`, v);
 }
@@ -207,6 +222,12 @@ export function setMode(mode: Mode) {
   update({ mode });
 }
 
+/** Size step (+1/−1) or reset (0 → 16 px); stops at 12 and 24. */
+export function zoom(step: number) {
+  const size = step === 0 ? DEFAULTS.size : Math.min(MAX_SIZE, Math.max(MIN_SIZE, settings.size + step));
+  if (size !== settings.size) update({ size });
+}
+
 export function nextTheme() {
   const ids = Object.keys(THEMES);
   update({ theme: ids[(ids.indexOf(settings.theme) + 1) % ids.length] });
@@ -234,13 +255,23 @@ function renderPopover() {
       `<button type="button" class="ap-swatch" aria-pressed="${settings.accent?.toLowerCase() === p.colour}" data-accent="${p.colour}" title="${p.name}" aria-label="${p.name}" style="background:${p.colour}"></button>`,
   ).join('');
   const picked = settings.accent && /^#[0-9a-f]{6}$/i.test(settings.accent) ? settings.accent : '#1f7a4d';
+  const fonts = (Object.keys(FONTS) as Settings['font'][])
+    .map((f) => `<button type="button" aria-pressed="${settings.font === f}" data-font="${f}" style="font-family:${FONTS[f].css}">${FONTS[f].name}</button>`)
+    .join('');
+  const spacings = (Object.keys(SPACINGS) as Settings['spacing'][])
+    .map((k) => mk(SPACINGS[k].name, settings.spacing === k, `data-spacing="${k}"`))
+    .join('');
   pop.innerHTML = `
     <div class="ap-title">Appearance</div>
     <div class="ap-label">Mode</div><div class="ap-row ap-modes">${modes}</div>
     <div class="ap-label">Theme</div><div class="ap-themes">${themes}</div>
     <div class="ap-label">Accent</div>
     <div class="ap-row ap-accents">${swatches}<input type="color" id="ap-picker" value="${picked}" aria-label="Pick an accent colour" />
-    ${mk('Theme default', settings.accent === null, 'data-accent=""')}</div>`;
+    ${mk('Theme default', settings.accent === null, 'data-accent=""')}</div>
+    <div class="ap-label">Font</div><div class="ap-row ap-fonts">${fonts}</div>
+    <div class="ap-label">Size</div>
+    <div class="ap-row ap-size"><button type="button" data-zoom="-1" aria-label="Smaller">−</button><output>${settings.size} px</output><button type="button" data-zoom="1" aria-label="Bigger">+</button></div>
+    <div class="ap-label">Line spacing</div><div class="ap-row ap-spacings">${spacings}</div>`;
   void swatch;
 }
 
@@ -280,6 +311,9 @@ export function togglePopover(open = !pop) {
     if (!b) return;
     if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
     else if (b.dataset.themeId) update({ theme: b.dataset.themeId });
+    else if (b.dataset.font) update({ font: b.dataset.font as Settings['font'] });
+    else if (b.dataset.spacing) update({ spacing: b.dataset.spacing as Settings['spacing'] });
+    else if (b.dataset.zoom) zoom(Number(b.dataset.zoom));
     else if (b.dataset.accent !== undefined) update({ accent: b.dataset.accent || null });
   });
   pop.addEventListener('input', (e) => {
