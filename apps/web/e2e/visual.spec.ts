@@ -166,6 +166,26 @@ test('appearance popover custom', async ({ page }) => {
   await shot(page, 'appearance-popover-custom');
 });
 
+// Minimap
+test('minimap, light', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light' }));
+  await shot(page, 'minimap-light');
+});
+
+test('minimap, dark', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'dark' }));
+  await shot(page, 'minimap-dark');
+});
+
+// Look at the image only: the macOS window still needs a look on a Mac.
+test('minimap, desktop on macOS', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light' }));
+  await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/minimap-desktop-mac.png', animations: 'disabled', caret: 'hide' });
+  await expect(page.locator('#minimap')).toBeVisible();
+});
+
 test('appearance popover', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light', theme: 'nord' }));
   await page.locator('#btn-theme').click();

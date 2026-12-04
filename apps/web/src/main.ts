@@ -13,7 +13,8 @@ import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
 import { store as docs, type Doc, type WorkspaceState } from './store';
-import { initAppearance, nextTheme, setMode, togglePopover, zoom, type Mode } from './appearance';
+import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom, type Mode } from './appearance';
+import { minimap } from './minimap';
 import sample from './sample.md?raw';
 
 const PREVIEW_KEY = 'kalkuel:preview';
@@ -65,6 +66,7 @@ const makeState = (doc: string) =>
       syntaxHighlighting(markdownHighlight),
       previewCompartment.of(livePreview(previewOn)),
       calc(),
+      minimap(),
       placeholder('Start typing … e.g. "rent = 1250 €"'),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...completionKeymap, indentWithTab]),
       EditorView.updateListener.of((u) => u.docChanged && scheduleSave()),
@@ -486,6 +488,7 @@ $('btn-save').addEventListener('click', () => void save());
 $<HTMLInputElement>('tg-preview').checked = previewOn;
 $<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
 $<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
+$<HTMLInputElement>('tg-minimap').addEventListener('change', (e) => updateAppearance({ minimap: (e.target as HTMLInputElement).checked }));
 $('btn-sample').addEventListener('click', () => queue('Could not create a document', () => newDoc(sample)));
 $('tab-new').addEventListener('click', newCmd);
 
@@ -544,6 +547,7 @@ onMenuCommand((id) => {
   else if (id === 'save_as') saveAsCmd();
   else if (id === 'preview') setPreview(!previewOn);
   else if (id === 'results') setResults(!resultsOn);
+  else if (id === 'minimap') updateAppearance({ minimap: !appearance().minimap });
   else if (id === 'appearance') togglePopover(true);
   else if (id.startsWith('mode_')) setMode(id.slice(5) as Mode);
   else if (id === 'zoom_in') zoom(1);
