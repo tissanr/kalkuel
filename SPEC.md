@@ -110,8 +110,13 @@ In `calc` blocks → a subtle error icon with a tooltip.
 ## 5. Files & export
 
 - Storage format: plain `.md`, no results in the file (deterministic, Git-friendly).
-- One document at a time. New, Open…, Save (⌘S/Ctrl+S, back to the same file), Save as… (⌘⇧S). The current text is also kept in the browser's / app's local storage, so it survives a restart. Browser: Chrome/Edge open and save real files; other browsers open via a file picker and save as a download. Desktop app: see "Desktop app".
-- **Planned, not built yet:** several documents with a document list (issue #48); folder as library (sidebar with file tree), full-text search; export to **HTML / PDF** with results filled in, **"baked" Markdown** (results appended as text: `rent + utilities = 1.530,00 €`).
+- **Documents live in a store.** Desktop: one `.md` file per document in the documents folder, by default `~/Documents/Kalkül` (Linux: `$XDG_DOCUMENTS_DIR/Kalkül`, else `~/Documents/Kalkül`), created on first start; `KALKUEL_DOCS_DIR` overrides it. Browser: IndexedDB database `kalkuel` (store `docs`: `id`, `name`, `text`, `modified`, `pinned`; store `state`).
+- **Everything saves itself:** 500 ms after the last change, and right away before another document is shown, when the window closes or the page is left, and on ⌘S/Ctrl+S (Save). There is no "unsaved changes" dialog: nothing can be lost.
+- **File names follow the first heading** (else the first non-empty line, frontmatter and code-block fences skipped): Markdown markup and `/ \ : * ? " < > |` removed, trimmed, at most 60 characters, empty → `Untitled`; ` 2`, ` 3` … if the name is taken. The file is renamed on autosave when the name changes, unless the name was set by hand or the file is from elsewhere.
+- One document on screen at a time. **New** (+) creates an empty document in the store and shows it; the previous one stays. **Example** creates a new document with the example text. **Open…** (⌘O): desktop: native dialog starting in the documents folder; the file is shown and saved at its own place, never renamed. Browser: the file's text becomes a new document in the store. **Save as…** (⌘⇧S) writes a copy where the user chooses (browser: Chrome/Edge save dialog, others a download); the document on screen stays where it is.
+- At start the app shows: the file it was started with (desktop), else a migrated document (below), else the document shown last, else the newest one, else (empty store) a new document with the example text.
+- **Migration:** a document from before the store (`localStorage` `kalkuel:doc`) that is not empty and not the unchanged example becomes a document in the store (named from its heading) and is shown. Then `kalkuel:doc`, `kalkuel:name` and `kalkuel:dirty` are removed.
+- **Planned, not built yet:** tabs, rename, trash, Open Recent (ROADMAP.md W2–W3); folder as library (sidebar with file tree), full-text search; export to **HTML / PDF** with results filled in, **"baked" Markdown** (results appended as text: `rent + utilities = 1.530,00 €`).
 - Frontmatter for document settings. Today only `locale` (`en` or `de`) is read; `currency` and `precision` are ideas.
   ```yaml
   ---
@@ -143,10 +148,11 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 - A Tauri 2 window around the web editor (`apps/web` build), no second UI. Window title "Kalkül", 1100×800. Product name `Kalkül`, bundle id `io.kalkuel.app`, binary `kalkuel-desktop`.
 - Open… and Save as… use the native file dialogs.
-- One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window.
-- **Unsaved changes:** before New (+), Open… / Ctrl+O, Example, a file arriving from a second start or "Open with", and closing the window, the app asks if there are unsaved changes. Desktop: a native dialog with Save, Don't Save, Cancel (Save writes the file, or asks for a name if there is none, and continues only if that worked; Cancel changes nothing). Browser: `confirm()` (OK discards). The unsaved state is kept in `localStorage`, so text that was never saved to a file is still "unsaved" after a restart. An empty document and the unchanged example are not unsaved.
+- One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window, after the document on screen was saved.
+- **Files (see "5. Files & export"):** Rust owns the file system. The page reads and writes only through store commands (`docs_list`, `docs_create`, `docs_read`, `docs_write`, `docs_rename`, `docs_trash`, `docs_state`, `docs_save_state`), and Rust accepts a path only if it is directly inside the documents folder or was opened by the user (dialog, launch argument, second start, "Open with"). Writes go to a temporary file in the same folder, which is then renamed over the document: a failed write never leaves a half-written file. `workspace.json` in the app data dir keeps names set by hand and the page's state (the document shown last).
+- Closing the window or Quit saves the document first, then the app exits. There is no "unsaved changes" dialog.
 - Native menu: File (New, Open…, Save, Save as…, Quit), Edit (standard), View (Preview, Results, Theme). The items do the same as the toolbar.
-- Window title `name.md – Kalkül`, with `•` while there are unsaved changes.
+- Window title `name.md – Kalkül`.
 - macOS: no separate title bar; the traffic lights sit inside the toolbar, vertically centred, left of the logo. The empty parts of the toolbar move the window. The browser version is unchanged.
 - The app starts at the top of the document, with the same fonts as the web version (JetBrains Mono for code).
 - Content Security Policy: only the app's own resources, plus `https://api.frankfurter.dev` for exchange rates.

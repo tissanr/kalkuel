@@ -14,6 +14,10 @@ brew install tissanr/tap/kalkuel          # the `kalkuel` command (needs Node, H
 
 The app is not signed with an Apple Developer ID yet, so macOS refuses the first start. Allow it once in System Settings → Privacy & Security → "Open Anyway". Every release updates the formula and cask in the tap [tissanr/homebrew-tap](https://github.com/tissanr/homebrew-tap) (`brew tap tissanr/tap`); `brew upgrade` gets them.
 
+## Where documents live
+
+Every document saves itself as you type, there is no Save to forget. In the app each document is a plain `.md` file in `~/Documents/Kalkül/`, named after its first heading (`Einkauf.md`), so you can use the folder with Finder, Git or iCloud; files opened from elsewhere are saved at their own place. In the browser the documents are kept in the browser's storage (IndexedDB). Save as… (⌘⇧S) writes a copy anywhere.
+
 ## Development
 
 ```bash
@@ -49,7 +53,7 @@ Options: `--json`, `--locale en|de`, `--offline` (no fetching; cached or built-i
 
 ## Desktop app
 
-The web editor in its own window (Tauri 2): native Open/Save dialogs and menu, ⌘S saves back to the file, `.md` files open with a double-click or "Open with" in the running window, and it asks before unsaved text is replaced. On macOS the window has no separate title bar. Install it with Homebrew (above), or build it yourself.
+The web editor in its own window (Tauri 2): native Open/Save dialogs and menu, `.md` files open with a double-click or "Open with" in the running window. On macOS the window has no separate title bar. Install it with Homebrew (above), or build it yourself.
 
 Building needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux: WebKitGTK 4.1).
 
