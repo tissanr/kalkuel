@@ -124,6 +124,20 @@ test('accent blue', async ({ page }) => {
   await shot(page, 'accent-blue');
 });
 
+// Type
+const TYPES: Record<string, object> = {
+  'type-serif': { font: 'serif' },
+  'type-mono': { font: 'mono' },
+  'type-24-relaxed': { size: 24, spacing: 'relaxed' },
+  'type-12-compact': { size: 12, spacing: 'compact' },
+};
+for (const [name, o] of Object.entries(TYPES)) {
+  test(name, async ({ page }) => {
+    await openDoc(page, SAMPLE, appearance({ mode: 'light', ...o }));
+    await shot(page, name);
+  });
+}
+
 test('appearance popover', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light', theme: 'nord' }));
   await page.locator('#btn-theme').click();

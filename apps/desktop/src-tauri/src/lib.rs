@@ -193,6 +193,10 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
                 .build()?,
         )
         .item(&item("next_theme", "Next Theme", None)?)
+        .separator()
+        .item(&item("zoom_in", "Bigger", None)?)
+        .item(&item("zoom_out", "Smaller", None)?)
+        .item(&item("zoom_reset", "Actual Size", None)?)
         .build()?;
     #[cfg(target_os = "macos")]
     {

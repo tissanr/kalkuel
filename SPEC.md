@@ -103,7 +103,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - Autocompletion for variables, units and currencies.
 - Hover over a variable → shows its current value and defining line.
 - Keyboard: `Cmd+Shift+C` copies the line's result. (`Cmd+Enter` to insert it is not built yet.)
-- Light, dark or automatic mode (follows the system), separate from the colour theme. Five built-in colour themes (Kalkül, Sepia, Nord, Solarized, High contrast), each with a light and a dark variant, and an accent colour (presets or a picker; "Theme default" resets). The Theme button opens an Appearance popover. Settings are kept in `kalkuel:appearance` (the old `kalkuel:theme` is migrated).
+- Light, dark or automatic mode (follows the system), separate from the colour theme. Five built-in colour themes (Kalkül, Sepia, Nord, Solarized, High contrast), each with a light and a dark variant, and an accent colour (presets or a picker; "Theme default" resets). The Theme button opens an Appearance popover. Settings are kept in `kalkuel:appearance` (the old `kalkuel:theme` is migrated). The same popover sets the editor font (Sans, Serif, Mono), size (12–24 px, default 16) and line spacing (Compact, Normal, Relaxed); only the editor changes and results stay on their line. ⌘/Ctrl +, − and 0 change the size or reset it to 16 px (on the desktop the webview zoom is off).
 
 ---
 
@@ -158,7 +158,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window, after the document on screen was saved.
 - **Files (see "5. Files & export"):** Rust owns the file system. The page reads and writes only through store commands (`docs_list`, `docs_create`, `docs_read`, `docs_write`, `docs_rename`, `docs_trash`, `docs_discard`, `docs_stat`, `docs_reopen`, `docs_state`, `docs_save_state`), and Rust accepts a path only if it is directly inside the documents folder or was opened by the user (dialog, launch argument, second start, "Open with"). Writes go to a temporary file in the same folder, which is then renamed over the document: a failed write never leaves a half-written file. `workspace.json` in the app data dir keeps names set by hand and the page's state (the document shown last).
 - Closing the window or Quit saves the document first, then the app exits. There is no "unsaved changes" dialog.
-- Native menu: File (New Tab, Close Tab, Reopen Closed Tab, Open…, Open Recent, Save, Save as…, Choose Documents Folder…), Edit (standard), View (Preview, Results, Appearance…, Mode, Next Theme). The items do the same as the toolbar and the shortcuts.
+- Native menu: File (New Tab, Close Tab, Reopen Closed Tab, Open…, Open Recent, Save, Save as…, Choose Documents Folder…), Edit (standard), View (Preview, Results, Appearance…, Mode, Next Theme, Bigger, Smaller, Actual Size). The items do the same as the toolbar and the shortcuts.
 - Quit with `⌘Q` (macOS: in the app menu "Kalkül", next to About, Hide, Hide Others, Show All) or `Ctrl+Q` (Linux/Windows: at the end of File). Quitting saves like closing the window.
 - Window title `name.md – Kalkül`.
 - macOS: no separate title bar; the traffic lights sit inside the toolbar, vertically centred, left of the logo; the tab bar is a separate row below the toolbar. The empty parts of the toolbar move the window. The browser version is unchanged.

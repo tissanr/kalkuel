@@ -49,6 +49,9 @@
   --shadow-pop: light-dark(0 8px 28px rgb(60 50 30 / 0.14), 0 8px 28px rgb(0 0 0 / 0.5));
   --mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --editor-font: var(--sans);
+  --editor-size: 16px;
+  --editor-line: 1.7;
   --result-col: 210px;
   --gutter: 28px;
   color-scheme: light dark;
@@ -514,6 +517,19 @@ svg {
   flex: 1;
   padding: 4px 0;
 }
+.ap-fonts button,
+.ap-spacings button {
+  flex: 1;
+  padding: 4px 0;
+}
+.ap-size output {
+  min-width: 48px;
+  text-align: center;
+}
+.ap-size button {
+  width: 28px;
+  padding: 3px 0;
+}
 .ap-themes {
   display: grid;
   gap: 4px;
@@ -598,9 +614,9 @@ svg {
   outline: none;
 }
 #editor .cm-scroller {
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.7;
+  font-family: var(--editor-font);
+  font-size: var(--editor-size);
+  line-height: var(--editor-line);
 }
 #editor .cm-content {
   max-width: 940px;
@@ -679,7 +695,7 @@ svg {
 .cm-md-h3 .cm-calc-result {
   top: auto;
   bottom: 0.1em;
-  font-size: 15px;
+  line-height: 1.35;
 }
 
 #editor .cm-md-codeblock {
@@ -760,7 +776,8 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: calc(var(--editor-size) * 0.9375);
+  line-height: calc(var(--editor-size) * var(--editor-line));
   font-weight: 620;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum', 'cv11', 'ss03';
