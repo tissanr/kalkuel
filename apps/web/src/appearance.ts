@@ -1,11 +1,13 @@
 // Appearance: mode (auto/light/dark), colour theme and accent. Everything is CSS variables:
 // a theme is a set of token values set on <html>; removing them falls back to style.css.
 import { inTauri, invoke } from './files';
+import omarchyData from './themes/omarchy.json';
 import { deleteThemeRow, putThemeRow, themeRows } from './store';
 
 export type Mode = 'auto' | 'light' | 'dark';
 export type Tokens = Record<string, string>;
-export type ColourTheme = { name: string; light: Tokens; dark: Tokens };
+/** `only`: a theme with one mode; choosing it sets that mode. `group`: where the popover lists it. */
+export type ColourTheme = { name: string; light: Tokens; dark: Tokens; only?: 'light' | 'dark'; group?: 'omarchy' };
 export type Settings = {
   mode: Mode;
   theme: string;
@@ -87,6 +89,141 @@ export const THEMES: Record<string, ColourTheme> = {
 };
 
 // ---------------------------------------------------------------------------
+// Omarchy themes: colors.toml → tokens (one mapping for the built-in themes, imports and the system theme)
+
+type RGB = [number, number, number];
+const toRgb = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
+const toHex = (c: RGB) => '#' + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+/** `a` with `share` (0–1) of `b` mixed in (sRGB). */
+const mix = (a: string, b: string, share: number) => {
+  const [x, y] = [toRgb(a), toRgb(b)];
+  return toHex(x.map((v, i) => v + (y[i] - v) * share) as RGB);
+};
+const lum = (h: string) => {
+  const [r, g, b] = toRgb(h).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a: string, b: string) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+/** Moves `c` towards `target` in small steps until it reaches 4.5 : 1 on `bg`. */
+function legible(c: string, bg: string, target: string, min = 4.5) {
+  for (let i = 0; i < 40 && ratio(c, bg) < min; i++) c = mix(c, target, 0.08);
+  return c;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const COLOUR_KEYS = [
+  'accent', 'selection', 'muted', 'background', 'dark_background', 'darker_background', 'lighter_background',
+  'foreground', 'dark_foreground', 'light_foreground', 'bright_foreground', 'red', 'yellow', 'orange', 'green',
+  'cyan', 'blue', 'magenta', 'brown', 'cursor', 'selection_foreground', 'selection_background',
+  ...Array.from({ length: 16 }, (_, i) => `color${i}`),
+];
+
+/** Omarchy's colors.toml: `key = "value"` lines, comments and blank lines. */
+export function parseColors(text: string): { colors: Record<string, string>; mode: string | null } | { error: string } {
+  const colors: Record<string, string> = {};
+  let mode: string | null = null;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^([A-Za-z_][\w-]*)\s*=\s*"([^"\n]*)"\s*(#.*)?$/.exec(line);
+    if (!m) return { error: `line ${i + 1} is not key = "value"` };
+    if (m[1] === 'mode') mode = m[2];
+    else if (COLOUR_KEYS.includes(m[1])) {
+      if (!HEX.test(m[2])) return { error: `"${m[1]}" is not a #rrggbb colour` };
+      colors[m[1]] = m[2].toLowerCase();
+    }
+  }
+  if (!colors.background || !colors.foreground) return { error: 'needs "background" and "foreground"' };
+  return { colors, mode };
+}
+
+/** Omarchy colours (new or old key set) → tokens for one mode. Text and result always reach 4.5 : 1. */
+export function fromOmarchy(input: Record<string, string>, mode: 'light' | 'dark'): Tokens {
+  const c = { ...input };
+  const bg = c.background;
+  let fg = c.foreground;
+  // old key set (terminal colours) → new one
+  c.red ??= c.color1;
+  c.green ??= c.color2;
+  c.yellow ??= c.color3;
+  c.blue ??= c.color4;
+  c.magenta ??= c.color5;
+  c.cyan ??= c.color6;
+  c.muted ??= c.color8;
+  c.selection ??= c.selection_background;
+  const muted = c.muted ?? mix(bg, fg, 0.45);
+  const accent = c.accent ?? c.blue ?? fg;
+  const panel = c.lighter_background ?? mix(bg, fg, 0.06);
+  const ledger = c.dark_background ?? mix(bg, fg, 0.03);
+  const extreme = mode === 'dark' ? '#ffffff' : '#000000';
+  fg = legible(fg, bg, extreme);
+  const green = c.green ?? accent;
+  const resultBg = mix(bg, green, 0.14);
+  const result = legible(green, resultBg, extreme);
+  const t: Tokens = {
+    bg,
+    bar: `rgb(${toRgb(bg).join(' ')} / 0.82)`,
+    panel,
+    ledger,
+    'ledger-rule': mix(ledger, fg, 0.12),
+    text: fg,
+    heading: c.bright_foreground ?? fg,
+    muted: legible(c.dark_foreground ?? mix(bg, fg, 0.6), bg, extreme, 3), // secondary text and icons stay visible
+    faint: mix(muted, bg, 0.4),
+    border: mix(bg, muted, 0.35),
+    'border-strong': mix(bg, muted, 0.6),
+    hover: mix(bg, fg, 0.07),
+    accent,
+    'accent-soft': mix(bg, accent, 0.18),
+    result,
+    'result-bg': resultBg,
+    error: c.red ?? mix(bg, '#ff0000', 0.7),
+    'error-bg': mix(bg, c.red ?? '#ff0000', 0.12),
+    number: c.yellow ?? accent,
+    unit: c.blue ?? accent,
+    variable: c.magenta ?? accent,
+    keyword: c.cyan ?? accent,
+    'code-bg': mix(bg, fg, 0.06),
+    'active-line': mix(bg, fg, 0.04),
+    selection: c.selection ?? mix(bg, accent, 0.25),
+    'on-accent': ratio('#ffffff', accent) >= ratio('#000000', accent) ? '#ffffff' : '#000000',
+  };
+  return t;
+}
+
+/** A theme that has one mode only: both halves hold the same colours. */
+function singleMode(name: string, colors: Record<string, string>, mode: 'light' | 'dark'): ColourTheme {
+  const t = fromOmarchy(colors, mode);
+  return { name, light: t, dark: t, only: mode };
+}
+
+type OmarchyEntry = { id: string; name: string; mode: 'light' | 'dark'; colors: Record<string, string> };
+const OMARCHY_PREFIX = 'omarchy-';
+
+function builtInOmarchy(entries: OmarchyEntry[]): Record<string, ColourTheme> {
+  const out: Record<string, ColourTheme> = {};
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const pairOf = (e: OmarchyEntry) => (e.mode === 'light' ? byId.get(e.id.replace(/-(latte|light)$/, '')) : undefined);
+  for (const e of entries) {
+    const base = pairOf(e);
+    if (base && base !== e && base.mode === 'dark') continue; // joins its dark theme below
+    const light = entries.find((l) => l !== e && pairOf(l) === e);
+    out[OMARCHY_PREFIX + e.id] = light
+      ? { name: e.name, light: fromOmarchy(light.colors, 'light'), dark: fromOmarchy(e.colors, 'dark'), group: 'omarchy' }
+      : { ...singleMode(e.name, e.colors, e.mode), group: 'omarchy' };
+  }
+  return out;
+}
+Object.assign(THEMES, builtInOmarchy(omarchyData.themes as OmarchyEntry[]));
+
+// ---------------------------------------------------------------------------
 // Own themes: JSON files, checked strictly because their text ends up in the page's CSS.
 
 /** The colour tokens of `:root` in style.css (without `--`): the only names a theme file may set. */
@@ -113,7 +250,21 @@ function checkTokens(where: string, o: unknown): Tokens | string {
   return out;
 }
 
-/** The one check for theme files (desktop and browser): text of a file → theme, or why not. */
+/** An Omarchy colors.toml as an own theme (one mode: from `mode`, else from the background). */
+function checkToml(name: string, text: string): Checked {
+  if (new TextEncoder().encode(text).length > MAX_THEME_BYTES) return { error: 'larger than 64 KB' };
+  const p = parseColors(text);
+  if ('error' in p) return p;
+  const mode = p.mode === 'light' || p.mode === 'dark' ? p.mode : lum(p.colors.background) > 0.4 ? 'light' : 'dark';
+  return { theme: singleMode(name, p.colors, mode) };
+}
+
+/** The check for own theme files (desktop and browser): JSON or Omarchy colors.toml. */
+export function checkFile(file: string, text: string): Checked {
+  return /\.toml$/i.test(file) ? checkToml(file.replace(/\.toml$/i, ''), text) : checkTheme(text);
+}
+
+/** The one check for JSON theme files (desktop and browser): text of a file → theme, or why not. */
 export function checkTheme(text: string): Checked {
   if (new TextEncoder().encode(text).length > MAX_THEME_BYTES) return { error: 'larger than 64 KB' };
   let o: unknown;
@@ -142,28 +293,52 @@ export type Rejected = { file: string; error: string };
 let own: OwnTheme[] = [];
 let rejected: Rejected[] = [];
 
-const isBuiltIn = (id: string) => Object.hasOwn(THEMES, id);
+const SYSTEM_ID = 'omarchy-system';
+/** Desktop on Omarchy Linux: the active Omarchy theme (null: not available). */
+let system: ColourTheme | null = null;
+const isBuiltIn = (id: string) => Object.hasOwn(THEMES, id) || id === SYSTEM_ID;
 const themeOf = (id: string): ColourTheme | undefined =>
-  isBuiltIn(id) ? THEMES[id] : own.find((t) => t.id === id)?.theme;
-const themeIds = () => [...Object.keys(THEMES), ...own.map((t) => t.id)];
+  id === SYSTEM_ID ? (system ?? undefined) : isBuiltIn(id) ? THEMES[id] : own.find((t) => t.id === id)?.theme;
+const themeIds = () => [...(system ? [SYSTEM_ID] : []), ...Object.keys(THEMES), ...own.map((t) => t.id)];
+/** The mode in effect: a one-mode theme decides it. */
+const modeOf = (s: Settings): Mode => themeOf(s.theme)?.only ?? s.mode;
 
-/** Checks theme files (`file` = file name with `.json`); good ones become own themes, bad ones are listed as rejected. */
-function setOwn(files: { file: string; text: string }[], extraRejected: Rejected[] = []) {
-  own = [];
-  rejected = [...extraRejected];
-  for (const { file, text } of files) {
-    const id = file.replace(/\.json$/i, '');
-    const c = checkTheme(text);
-    if ('error' in c) rejected.push({ file, error: c.error });
-    else if (isBuiltIn(id) || own.some((t) => t.id === id)) rejected.push({ file, error: 'the name is already taken by another theme' });
-    else own.push({ id, file, theme: c.theme });
-  }
-  // the active own theme is gone → default theme
-  if (!themeOf(settings.theme)) update({ theme: DEFAULTS.theme });
+/** If the active theme is gone, the default theme; otherwise show the current state. */
+let ownLoaded = false; // before that, an unknown theme may still be an own theme that is not read yet
+function reconcile() {
+  if (ownLoaded && !themeOf(settings.theme)) update({ theme: DEFAULTS.theme });
   else {
     apply(settings);
     renderButton();
     if (pop) renderPopover();
+  }
+}
+
+/** Checks theme files (`file` = file name with `.json`); good ones become own themes, bad ones are listed as rejected. */
+function setOwn(files: { file: string; text: string }[], extraRejected: Rejected[] = []) {
+  own = [];
+  ownLoaded = true;
+  rejected = [...extraRejected];
+  for (const { file, text } of files) {
+    const id = file.replace(/\.(json|toml)$/i, '');
+    const c = checkFile(file, text);
+    if ('error' in c) rejected.push({ file, error: c.error });
+    else if (isBuiltIn(id) || own.some((t) => t.id === id)) rejected.push({ file, error: 'the name is already taken by another theme' });
+    else own.push({ id, file, theme: c.theme });
+  }
+  reconcile();
+}
+
+/** Desktop on Omarchy Linux: reads the active Omarchy theme. Nothing elsewhere. */
+async function loadSystem() {
+  if (!inTauri) return;
+  const o = (await invoke('omarchy_themes')) as { present: boolean; active: { mode: string; toml: string } | null };
+  let next: ColourTheme | null = null;
+  const p = o.present && o.active ? parseColors(o.active.toml) : null;
+  if (p && !('error' in p)) next = singleMode('Omarchy (system)', p.colors, o.active!.mode === 'light' ? 'light' : 'dark');
+  if (JSON.stringify(next) !== JSON.stringify(system)) {
+    system = next;
+    reconcile();
   }
 }
 
@@ -275,8 +450,9 @@ function defaultOf(n: string) {
 export function apply(s: Settings) {
   const root = document.documentElement;
   if (!Object.keys(defaults).length) TOKEN_NAMES.forEach(defaultOf); // before the first override
-  if (s.mode === 'auto') delete root.dataset.theme;
-  else root.dataset.theme = s.mode;
+  const mode = modeOf(s);
+  if (mode === 'auto') delete root.dataset.theme;
+  else root.dataset.theme = mode;
   for (const name of applied) root.style.removeProperty(`--${name}`);
   const t = themeOf(s.theme) ?? THEMES.kalkuel;
   const vars: Tokens = {};
@@ -310,8 +486,9 @@ export const current = () => settings;
 
 function renderButton() {
   const btn = document.getElementById('btn-theme')!;
-  btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${MODE_ICONS[settings.mode]}</svg><span class="label">${MODE_LABELS[settings.mode]}</span>`;
-  const label = `Appearance: ${MODE_LABELS[settings.mode]}, ${(themeOf(settings.theme) ?? THEMES.kalkuel).name}`;
+  const mode = modeOf(settings);
+  btn.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${MODE_ICONS[mode]}</svg><span class="label">${MODE_LABELS[mode]}</span>`;
+  const label = `Appearance: ${MODE_LABELS[mode]}, ${(themeOf(settings.theme) ?? THEMES.kalkuel).name}`;
   btn.setAttribute('aria-label', label);
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.title = label;
@@ -325,8 +502,15 @@ export function update(patch: Partial<Settings>) {
   if (pop) renderPopover();
 }
 
+/** Choosing a mode while a one-mode theme is active goes back to the default theme. */
 export function setMode(mode: Mode) {
-  update({ mode });
+  if (themeOf(settings.theme)?.only && themeOf(settings.theme)!.only !== mode) update({ mode, theme: DEFAULTS.theme });
+  else update({ mode });
+}
+
+/** Choosing a one-mode theme sets that mode. */
+function chooseTheme(id: string) {
+  update({ theme: id, ...(themeOf(id)?.only ? { mode: themeOf(id)!.only } : {}) });
 }
 
 /** Size step (+1/−1) or reset (0 → 16 px); stops at 12 and 24. */
@@ -337,21 +521,33 @@ export function zoom(step: number) {
 
 export function nextTheme() {
   const ids = themeIds();
-  update({ theme: ids[(ids.indexOf(settings.theme) + 1) % ids.length] });
+  chooseTheme(ids[(ids.indexOf(settings.theme) + 1) % ids.length]);
 }
-
 
 function renderPopover() {
   if (!pop) return;
   const mk = (label: string, on: boolean, attrs: string) =>
     `<button type="button" aria-pressed="${on}" ${attrs}>${label}</button>`;
-  const modes = (Object.keys(MODE_LABELS) as Mode[]).map((m) => mk(MODE_LABELS[m], settings.mode === m, `data-mode="${m}"`)).join('');
+  const fixed = themeOf(settings.theme)?.only;
+  const modes = (Object.keys(MODE_LABELS) as Mode[]).map((m) => mk(MODE_LABELS[m], modeOf(settings) === m, `data-mode="${m}"`)).join('');
+  const hint = fixed
+    ? `<div class="ap-info ap-hint">This theme is ${fixed} only. Choosing another mode goes back to Kalkül.</div>`
+    : '';
+  const scrolled = pop.querySelector('.ap-themes')?.scrollTop ?? 0;
   const themeButton = (id: string, t: ColourTheme) => {
     const prev = (k: Tokens, bg: string, fg: string) =>
       `<span class="ap-prev" style="background:${esc(k.bg ?? bg)};color:${esc(k.result ?? fg)}">Aa<i style="background:${esc(k.accent ?? fg)}"></i></span>`;
-    return `<button type="button" class="ap-theme" aria-pressed="${settings.theme === id}" data-theme-id="${esc(id)}">${prev(t.light, '#f7f5f0', '#1b7046')}${prev(t.dark, '#161618', '#6fd39c')}<span>${esc(t.name)}</span></button>`;
+    const tag = t.group === 'omarchy' || id === SYSTEM_ID ? `<small class="ap-tag">${t.only ?? 'dark + light'}</small>` : '';
+    return `<button type="button" class="ap-theme" aria-pressed="${settings.theme === id}" data-theme-id="${esc(id)}">${prev(t.light, '#f7f5f0', '#1b7046')}${prev(t.dark, '#161618', '#6fd39c')}<span>${esc(t.name)}</span>${tag}</button>`;
   };
-  const builtIn = Object.entries(THEMES).map(([id, t]) => themeButton(id, t)).join('');
+  const group = (name: string, html: string) => (html ? `<div class="ap-group">${name}</div>${html}` : '');
+  const all = Object.entries(THEMES);
+  const builtIn =
+    group('Kalkül', all.filter(([, t]) => !t.group).map(([id, t]) => themeButton(id, t)).join('')) +
+    group(
+      'Omarchy',
+      (system ? themeButton(SYSTEM_ID, system) : '') + all.filter(([, t]) => t.group === 'omarchy').map(([id, t]) => themeButton(id, t)).join(''),
+    );
   const ownList = own
     .map((o) =>
       inTauri
@@ -364,11 +560,11 @@ function renderPopover() {
     .join('');
   const ownActions = inTauri
     ? `${mk('Show Themes Folder', false, 'data-reveal=""')}${mk('Save Current as Theme…', false, 'data-save-open=""')}`
-    : `${mk('Import Theme…', false, 'data-import=""')}<input type="file" id="ap-import" accept=".json,application/json" hidden />`;
+    : `${mk('Import Theme…', false, 'data-import=""')}<input type="file" id="ap-import" accept=".json,.toml,application/json" hidden />`;
   const saveRow = saving
     ? `<div class="ap-row ap-save"><input type="text" id="ap-save-name" value="My theme" maxlength="60" aria-label="Theme name" />${mk('Save', false, 'data-save-do=""')}</div>`
     : '';
-  const themes = `${builtIn}${ownList}`;
+  const themes = `${builtIn}${group('Own', ownList)}`;
   const swatches = PRESETS.map(
     (p) =>
       `<button type="button" class="ap-swatch" aria-pressed="${settings.accent?.toLowerCase() === p.colour}" data-accent="${p.colour}" title="${p.name}" aria-label="${p.name}" style="background:${p.colour}"></button>`,
@@ -382,7 +578,7 @@ function renderPopover() {
     .join('');
   pop.innerHTML = `
     <div class="ap-title">Appearance</div>
-    <div class="ap-label">Mode</div><div class="ap-row ap-modes">${modes}</div>
+    <div class="ap-label">Mode</div><div class="ap-row ap-modes">${modes}</div>${hint}
     <div class="ap-label">Theme</div><div class="ap-themes">${themes}</div>
     <div class="ap-row ap-ownactions">${ownActions}</div>${saveRow}${info ? `<div class="ap-info" role="status">${esc(info)}</div>` : ''}${bad}
     <div class="ap-label">Accent</div>
@@ -392,6 +588,13 @@ function renderPopover() {
     <div class="ap-label">Size</div>
     <div class="ap-row ap-size"><button type="button" data-zoom="-1" aria-label="Smaller">−</button><output>${settings.size} px</output><button type="button" data-zoom="1" aria-label="Bigger">+</button></div>
     <div class="ap-label">Line spacing</div><div class="ap-row ap-spacings">${spacings}</div>`;
+  // the list scrolls: keep its position, and the selected theme in view
+  const list = pop.querySelector<HTMLElement>('.ap-themes')!;
+  list.scrollTop = scrolled;
+  const sel = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (sel && (sel.offsetTop < list.scrollTop || sel.offsetTop + sel.offsetHeight > list.scrollTop + list.clientHeight)) {
+    list.scrollTop = sel.offsetTop - list.clientHeight / 2;
+  }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -406,8 +609,8 @@ function fail(e: unknown) {
 /** Browser: a theme file picked by the user. A bad one is only listed as skipped; nothing changes. */
 async function importFile(f: File) {
   const text = f.size > MAX_THEME_BYTES ? '' : await f.text();
-  const c = f.size > MAX_THEME_BYTES ? { error: 'larger than 64 KB' } : checkTheme(text);
-  const id = f.name.replace(/\.json$/i, '');
+  const c = f.size > MAX_THEME_BYTES ? { error: 'larger than 64 KB' } : checkFile(f.name, text);
+  const id = f.name.replace(/\.(json|toml)$/i, '');
   if ('error' in c) rejectedThisSession = [...rejectedThisSession.filter((r) => r.file !== f.name), { file: f.name, error: c.error }];
   else if (isBuiltIn(id)) rejectedThisSession = [...rejectedThisSession, { file: f.name, error: 'the name is already taken by a built-in theme' }];
   else {
@@ -415,7 +618,7 @@ async function importFile(f: File) {
     await putThemeRow({ id, file: f.name, text });
   }
   await loadOwn();
-  if (!('error' in c) && !isBuiltIn(id)) update({ theme: id });
+  if (!('error' in c) && !isBuiltIn(id)) chooseTheme(id);
 }
 
 async function removeOwn(id: string) {
@@ -511,8 +714,8 @@ export function togglePopover(open = !pop) {
     } else if (d.saveDo !== undefined) {
       const name = pop?.querySelector<HTMLInputElement>('#ap-save-name')?.value ?? '';
       void saveCurrent(name).catch(fail);
-    } else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
-    else if (b.dataset.themeId) update({ theme: b.dataset.themeId });
+    } else if (b.dataset.mode) setMode(b.dataset.mode as Mode);
+    else if (b.dataset.themeId) chooseTheme(b.dataset.themeId);
     else if (b.dataset.font) update({ font: b.dataset.font as Settings['font'] });
     else if (b.dataset.spacing) update({ spacing: b.dataset.spacing as Settings['spacing'] });
     else if (b.dataset.zoom) zoom(Number(b.dataset.zoom));
@@ -538,8 +741,13 @@ export function togglePopover(open = !pop) {
 export function initAppearance() {
   apply(settings);
   renderButton();
-  void loadOwn().catch(fail);
-  // a theme file edited in another app shows up when the window comes back
-  if (inTauri) window.addEventListener('focus', () => void loadOwn().catch(fail));
+  // the system theme first: an own theme that is not read yet must not be taken for a missing one
+  const refreshSystem = () => loadSystem().catch(() => {});
+  void refreshSystem().then(() => loadOwn()).catch(fail);
+  if (inTauri) {
+    // a theme file edited in another app, or a changed Omarchy theme, shows up when the window comes back
+    window.addEventListener('focus', () => void Promise.all([refreshSystem(), loadOwn().catch(fail)]));
+    setInterval(() => document.visibilityState === 'visible' && void refreshSystem(), 10_000);
+  }
   document.getElementById('btn-theme')!.addEventListener('click', () => togglePopover());
 }

@@ -1,6 +1,7 @@
 //! Kalkül desktop: a Tauri window around the `apps/web` build.
 
 mod docs;
+mod omarchy;
 
 use docs::{Doc, Docs, ThemeFile, Written};
 use std::path::{Path, PathBuf};
@@ -74,6 +75,25 @@ async fn pick_folder(app: AppHandle, docs: State<'_, Docs>) -> Result<Option<Str
 #[tauri::command]
 fn themes_list(docs: State<Docs>) -> Result<Vec<ThemeFile>, String> {
     docs.themes_list()
+}
+
+/// The Omarchy themes of this system and the active one (nothing off Linux or without Omarchy).
+/// `KALKUEL_OMARCHY_DIR` replaces `~/.config/omarchy`, `KALKUEL_OMARCHY_SHARE` `/usr/share/omarchy`.
+#[tauri::command]
+fn omarchy_themes() -> omarchy::Omarchy {
+    if !cfg!(target_os = "linux") {
+        return omarchy::Omarchy::default();
+    }
+    let config = std::env::var_os("KALKUEL_OMARCHY_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/omarchy")));
+    let share = std::env::var_os("KALKUEL_OMARCHY_SHARE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/usr/share/omarchy"));
+    match config {
+        Some(c) => omarchy::read(&c, &share),
+        None => omarchy::Omarchy::default(),
+    }
 }
 
 /// Writes a theme file into the Themes folder; returns its file name.
@@ -333,6 +353,7 @@ pub fn run() {
             pick_save,
             set_title,
             themes_list,
+            omarchy_themes,
             themes_save,
             themes_reveal,
             exit_app

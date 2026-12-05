@@ -150,6 +150,27 @@ const tests = {
     // the page read it back through its check, so it is listed
     await (await b.$('[data-theme-id="Saved one"]')).waitForExist({ timeoutMsg: 'saved theme not accepted' });
   },
+  async 'Omarchy themes appear and Omarchy (system) follows the active theme'(b, _file, env) {
+    await ready(b);
+    const [config, share] = [env.KALKUEL_OMARCHY_DIR, env.KALKUEL_OMARCHY_SHARE];
+    const theme = (base, id, bg, extra = '') => {
+      mkdirSync(join(base, 'themes', id), { recursive: true });
+      writeFileSync(join(base, 'themes', id, 'colors.toml'), `background = "${bg}"\nforeground = "#d0d0d0"\n${extra}`);
+    };
+    theme(share, 'one', '#101820');
+    theme(share, 'two', '#201010');
+    mkdirSync(join(config, 'current'), { recursive: true });
+    writeFileSync(join(config, 'current/theme.name'), 'one\n');
+    const bg = () => b.execute(() => getComputedStyle(document.body).backgroundColor);
+    await b.execute(() => window.dispatchEvent(new Event('focus')));
+    await b.$('#btn-theme').click();
+    await (await b.$('[data-theme-id="omarchy-system"]')).waitForExist({ timeoutMsg: 'Omarchy (system) not offered' });
+    await (await b.$('[data-theme-id="omarchy-system"]')).click();
+    await b.waitUntil(async () => (await bg()) === 'rgb(16, 24, 32)', { timeoutMsg: `one not applied: ${await bg()}` });
+    // the active theme changes in the fake tree → Kalkül follows (on focus, or within 10 s)
+    writeFileSync(join(config, 'current/theme.name'), 'two\n');
+    await b.waitUntil(async () => (await bg()) === 'rgb(32, 16, 16)', { timeout: 15000, timeoutMsg: `two not followed: ${await bg()}` });
+  },
   async 'New creates a second file'(b, _file, _env, docs) {
     await type(b, '# One');
     await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
@@ -303,7 +324,11 @@ async function run(name, fn, file) {
   // clean data directory and documents folder per test: the app inherits them from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
   const docs = join(data, 'Kalkül');
-  const env = { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data, KALKUEL_DOCS_DIR: docs };
+  const env = { ...process.env, XDG_DATA_HOME: data, XDG_CONFIG_HOME: data, XDG_CACHE_HOME: data, KALKUEL_DOCS_DIR: docs,
+    // a fake Omarchy: never the real one of the machine that runs the tests
+    KALKUEL_OMARCHY_DIR: join(data, 'omarchy'),
+    KALKUEL_OMARCHY_SHARE: join(data, 'omarchy-share'),
+  };
   const driver = spawn('tauri-driver', [], { stdio: 'inherit', env });
   let b;
   try {
