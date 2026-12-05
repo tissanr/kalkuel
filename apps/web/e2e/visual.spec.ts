@@ -124,6 +124,28 @@ test('accent blue', async ({ page }) => {
   await shot(page, 'accent-blue');
 });
 
+// Omarchy themes
+const OMARCHY_VIEWS: [string, string, string][] = [
+  ['theme-tokyo-night', 'omarchy-tokyo-night', 'dark'],
+  ['theme-gruvbox', 'omarchy-gruvbox', 'dark'],
+  ['theme-catppuccin-light', 'omarchy-catppuccin', 'light'],
+  ['theme-catppuccin-dark', 'omarchy-catppuccin', 'dark'],
+  ['theme-white', 'omarchy-white', 'light'],
+];
+for (const [name, theme, mode] of OMARCHY_VIEWS) {
+  test(name, async ({ page }) => {
+    await openDoc(page, SAMPLE, appearance({ mode, theme }));
+    await shot(page, name);
+  });
+}
+
+test('appearance popover omarchy', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'dark', theme: 'omarchy-tokyo-night' }));
+  await page.locator('#btn-theme').click();
+  await expect(page.locator('#appearance')).toBeVisible();
+  await shot(page, 'appearance-popover-omarchy');
+});
+
 // Type
 const TYPES: Record<string, object> = {
   'type-serif': { font: 'serif' },
@@ -161,6 +183,7 @@ test('theme custom', async ({ page }) => {
 test('appearance popover custom', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light' }));
   await importOwn(page, 'ocean.json', OWN);
+  await expect(page.locator('[data-theme-id="ocean"]')).toHaveAttribute('aria-pressed', 'true'); // the first import is done
   await importOwn(page, 'broken.json', { name: 'Broken', light: { bg: 'url(x)' } });
   await expect(page.locator('.ap-bad')).toBeVisible();
   await shot(page, 'appearance-popover-custom');

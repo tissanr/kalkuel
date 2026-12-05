@@ -479,31 +479,46 @@ impl Docs {
         self.folder().join("Themes")
     }
 
-    /// The `*.json` files directly in the Themes folder (not in subfolders), with their text.
-    /// Files over 64 KB or not readable as text are skipped. No folder → empty list.
+    /// The `*.json` and `*.toml` files directly in the Themes folder, with their text, and Omarchy
+    /// theme folders `<name>/colors.toml` (listed as `<name>.toml`; a `light.mode` next to it adds
+    /// `mode = "light"`). Files over 64 KB or not readable as text are skipped. No folder → empty.
     pub fn themes_list(&self) -> Result<Vec<ThemeFile>, String> {
         let dir = self.themes_dir();
         let Ok(entries) = fs::read_dir(&dir) else {
             return Ok(vec![]);
         };
-        let mut out: Vec<ThemeFile> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension().is_some_and(|e| e == "json")
-                    && !p
-                        .file_name()
-                        .is_some_and(|f| f.to_string_lossy().starts_with('.'))
-                    && fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_THEME_BYTES)
-            })
-            .filter_map(|p| {
-                let file = p.file_name()?.to_string_lossy().into_owned();
-                Some(ThemeFile {
-                    file,
-                    text: fs::read_to_string(&p).ok()?,
-                })
-            })
-            .collect();
+        let small =
+            |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_THEME_BYTES);
+        let mut out: Vec<ThemeFile> = vec![];
+        for p in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            let Some(file) = p.file_name().map(|f| f.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            if file.starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                // an Omarchy theme folder: only colors.toml and light.mode are read
+                let colors = p.join("colors.toml");
+                if !small(&colors) {
+                    continue;
+                }
+                let Ok(mut text) = fs::read_to_string(&colors) else {
+                    continue;
+                };
+                if p.join("light.mode").is_file() {
+                    text.push_str("\nmode = \"light\"\n");
+                }
+                out.push(ThemeFile {
+                    file: format!("{file}.toml"),
+                    text,
+                });
+            } else if p.extension().is_some_and(|e| e == "json" || e == "toml") && small(&p) {
+                if let Ok(text) = fs::read_to_string(&p) {
+                    out.push(ThemeFile { file, text });
+                }
+            }
+        }
         out.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(out)
     }
@@ -833,6 +848,22 @@ mod tests {
         fs::write(dir.join("sub/c.json"), "{}").unwrap();
         fs::write(docs.folder().join("d.json"), "{}").unwrap();
         assert_eq!(theme_names(&docs), vec!["a.json"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn omarchy_colors_toml_is_listed_from_files_and_folders() {
+        let (docs, root) = store();
+        let dir = docs.themes_reveal().unwrap();
+        fs::write(dir.join("x.toml"), "background = \"#000000\"").unwrap();
+        fs::create_dir_all(dir.join("lite")).unwrap();
+        fs::write(dir.join("lite/colors.toml"), "background = \"#ffffff\"").unwrap();
+        fs::write(dir.join("lite/light.mode"), "").unwrap();
+        fs::write(dir.join("lite/other.toml"), "x").unwrap();
+        fs::create_dir_all(dir.join("empty")).unwrap();
+        assert_eq!(theme_names(&docs), vec!["lite.toml", "x.toml"]);
+        let lite = docs.themes_list().unwrap().remove(0);
+        assert!(lite.text.contains("mode = \"light\""));
         fs::remove_dir_all(root).unwrap();
     }
 

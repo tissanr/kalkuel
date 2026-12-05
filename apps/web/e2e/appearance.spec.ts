@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { openDoc, resultOf } from './helpers';
 
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -141,7 +142,11 @@ for (const font of ['sans', 'mono']) {
   });
 }
 
-const IDS = ['kalkuel', 'sepia', 'nord', 'solarized', 'contrast'];
+// the Kalkül themes and every Omarchy theme (a light/dark pair is one theme)
+const OMARCHY = JSON.parse(readFileSync(new URL('../src/themes/omarchy.json', import.meta.url), 'utf8')).themes.map(
+  (t: { id: string }) => `omarchy-${t.id}`,
+);
+const IDS = ['kalkuel', 'sepia', 'nord', 'solarized', 'contrast', ...OMARCHY.filter((id: string) => id !== 'omarchy-catppuccin-latte')];
 for (const id of IDS) {
   for (const mode of ['light', 'dark']) {
     test(`contrast: ${id}, ${mode}`, async ({ page }) => {

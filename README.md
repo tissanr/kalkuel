@@ -49,6 +49,10 @@ A theme is a small JSON file (max. 64 KB). Put it in the `Themes` folder inside 
 }
 ```
 
+### Omarchy themes
+
+All 24 colour themes of [Omarchy](https://github.com/omacom/omarchy) (MIT, notice in `apps/web/src/themes/OMARCHY-LICENSE`) are built in. They are dark or light only: choosing one switches the mode. An Omarchy `colors.toml` can be imported like an own theme (`Themes/<name>.toml` or `Themes/<name>/colors.toml`, or Import Theme… in the browser). On Omarchy Linux, *Omarchy (system)* follows the active Omarchy theme.
+
 ## Command line
 
 Install with Homebrew (above), or from the repo: `npm run build -w @kalkuel/cli && npm link -w @kalkuel/cli`.

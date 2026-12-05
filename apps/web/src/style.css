@@ -533,8 +533,24 @@ svg {
   padding: 3px 0;
 }
 .ap-themes {
+  position: relative;
   display: grid;
   gap: 4px;
+  max-height: 232px;
+  overflow-y: auto;
+}
+.ap-group {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.ap-tag {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
 }
 .ap-theme {
   display: flex;
@@ -543,7 +559,7 @@ svg {
   padding: 4px 8px;
   text-align: left;
 }
-.ap-theme > span:last-child {
+.ap-theme > span:not(.ap-prev) {
   margin-left: 6px;
 }
 .ap-prev {
