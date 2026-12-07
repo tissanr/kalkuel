@@ -1,1 +1,0 @@
-- 2026-12-04 · docs · New roadmap: colour themes, accent colour, type settings, own themes and a minimap (A1–A4); Workspace roadmap archived

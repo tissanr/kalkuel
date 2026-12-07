@@ -1,1 +1,0 @@
-- 2026-12-04 · docs · Roadmap step A5: Omarchy colour themes built in, colors.toml import, follow the Omarchy system theme on Linux

@@ -1,1 +1,0 @@
-- 2026-12-04 · docs · README: `brew trust --tap tissanr/tap` before the first install (Homebrew 7)

@@ -1,1 +1,0 @@
-- 2026-12-04 · docs · New roadmap: Workspace (documents in a folder, tabs, autosave; steps W1–W3); the finished CLI/desktop roadmap moved to docs/roadmaps/

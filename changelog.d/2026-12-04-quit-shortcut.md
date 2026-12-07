@@ -1,1 +1,0 @@
-- 2026-12-04 · desktop · ⌘Q / Ctrl+Q quits the app (it saves first); macOS gets the usual app menu with About, Hide and Quit
