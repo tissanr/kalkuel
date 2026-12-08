@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kalkül
+GenericName=Calculating Markdown Editor
+Comment=Notes and calculations in one Markdown document
+Exec=kalkuel-desktop %f
+Icon=kalkuel
+Terminal=false
+Categories=Utility;Calculator;TextEditor;
+MimeType=text/markdown;text/x-markdown;
+Keywords=calculator;markdown;notes;numi;
+StartupWMClass=kalkuel-desktop
