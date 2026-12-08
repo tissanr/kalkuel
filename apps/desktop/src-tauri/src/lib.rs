@@ -276,6 +276,8 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         // the page handles ⌘/Ctrl+⇧B itself
         .item(&item("show_toolbar", "Show Toolbar", None)?)
         .separator()
+        // the page handles ⌘/Ctrl+K itself
+        .item(&item("palette", "Command Palette…", None)?)
         .item(&item("appearance", "Appearance…", None)?)
         .item(
             &SubmenuBuilder::new(app, "Mode")

@@ -261,3 +261,18 @@ test('appearance popover', async ({ page }) => {
   await expect(page.locator('#appearance')).toBeVisible();
   await shot(page, 'appearance-popover');
 });
+
+// Command palette
+for (const [name, mode, q] of [
+  ['palette-light', 'light', ''],
+  ['palette-dark', 'dark', ''],
+  ['palette-filtered', 'light', 'theme'],
+] as const) {
+  test(name, async ({ page }) => {
+    await openDoc(page, SAMPLE, appearance({ mode }));
+    await page.keyboard.press('Control+k');
+    if (q) await page.keyboard.type(q);
+    await expect(page.locator('#palette')).toBeVisible();
+    await shot(page, name);
+  });
+}

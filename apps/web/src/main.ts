@@ -16,6 +16,7 @@ import { store as docs, type Doc, type WorkspaceState } from './store';
 import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom } from './appearance';
 import { run, setHandlers } from './commands';
 import { toggleSettings } from './settings';
+import { initPalette, togglePalette } from './palette';
 import { initToolbar, showToolbar } from './toolbar';
 import { minimap } from './minimap';
 import sample from './sample.md?raw';
@@ -505,6 +506,7 @@ setHandlers({
   show_toolbar: { run: showToolbar },
   appearance: { run: () => togglePopover(true) },
   settings: { run: () => toggleSettings() },
+  palette: { run: () => togglePalette() },
   mode_auto: { run: () => setMode('auto') },
   mode_light: { run: () => setMode('light') },
   mode_dark: { run: () => setMode('dark') },
@@ -525,6 +527,11 @@ $<HTMLInputElement>('tg-minimap').addEventListener('change', () => run('minimap'
 $('btn-sample').addEventListener('click', () => run('sample'));
 $('tab-new').addEventListener('click', () => run('new'));
 
+initPalette({
+  tabs: () => tabs.map((t) => ({ name: t.doc.name, go: () => queue('Could not switch tabs', () => show(t.doc)) })),
+  focusEditor: () => view.focus(),
+});
+
 window.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
   const k = e.key.toLowerCase();
@@ -536,6 +543,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '-' || k === '_') go('zoom_out');
   else if (k === '0') go('zoom_reset');
   else if (k === ',') go('settings');
+  else if (k === 'k' && !e.shiftKey) go('palette');
   else if (k === 'b' && e.shiftKey) go('show_toolbar');
   else if (k === 's') go(e.shiftKey ? 'save_as' : 'save');
   else if (k === 'o') go('open');

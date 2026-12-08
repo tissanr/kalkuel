@@ -30,6 +30,7 @@ export const COMMANDS: Command[] = [
   { id: 'toolbar_reveal', title: 'Toolbar: Reveal' },
   { id: 'toolbar_off', title: 'Toolbar: Off' },
   { id: 'show_toolbar', title: 'Show Toolbar', shortcut: 'Mod+Shift+B' },
+  { id: 'palette', title: 'Command Palette…', shortcut: 'Mod+K' },
   { id: 'appearance', title: 'Appearance…' },
   { id: 'settings', title: 'Settings…', shortcut: 'Mod+,' },
   { id: 'mode_auto', title: 'Mode: Auto' },

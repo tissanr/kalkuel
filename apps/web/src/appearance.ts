@@ -518,6 +518,9 @@ function refresh() {
   listeners.forEach((f) => f());
 }
 
+/** All themes the user can pick (for the command palette). */
+export const themeChoices = () => themeIds().map((id) => ({ id, name: themeOf(id)!.name }));
+
 /** Choosing a mode while a one-mode theme is active goes back to the default theme. */
 export function setMode(mode: Mode) {
   if (themeOf(settings.theme)?.only && themeOf(settings.theme)!.only !== mode) update({ mode, theme: DEFAULTS.theme });
@@ -525,7 +528,7 @@ export function setMode(mode: Mode) {
 }
 
 /** Choosing a one-mode theme sets that mode. */
-function chooseTheme(id: string) {
+export function chooseTheme(id: string) {
   update({ theme: id, ...(themeOf(id)?.only ? { mode: themeOf(id)!.only } : {}) });
 }
 
