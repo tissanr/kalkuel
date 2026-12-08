@@ -1,0 +1,1 @@
+- 2026-12-08 · ci · desktop quit test no longer fails when the app quits during the WebDriver call
