@@ -146,6 +146,22 @@ test('appearance popover omarchy', async ({ page }) => {
   await shot(page, 'appearance-popover-omarchy');
 });
 
+// Settings page
+const SETTINGS_VIEWS: [string, string, { width: number; height: number }][] = [
+  ['settings-light', 'light', { width: 1100, height: 760 }],
+  ['settings-dark', 'dark', { width: 1100, height: 760 }],
+  ['settings-narrow', 'light', { width: 390, height: 760 }],
+];
+for (const [name, mode, size] of SETTINGS_VIEWS) {
+  test(name, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openDoc(page, SAMPLE, appearance({ mode }));
+    await page.keyboard.press('Control+,');
+    await expect(page.locator('#settings')).toBeVisible();
+    await shot(page, name);
+  });
+}
+
 // Type
 const TYPES: Record<string, object> = {
   'type-serif': { font: 'serif' },

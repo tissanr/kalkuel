@@ -13,7 +13,9 @@ import { livePreview, markdownHighlight } from './livePreview';
 import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
 import { store as docs, type Doc, type WorkspaceState } from './store';
-import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom, type Mode } from './appearance';
+import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom } from './appearance';
+import { run, setHandlers } from './commands';
+import { toggleSettings } from './settings';
 import { minimap } from './minimap';
 import sample from './sample.md?raw';
 
@@ -481,41 +483,60 @@ function setResults(on: boolean) {
   applyResults();
 }
 
-$('btn-new').addEventListener('click', newCmd);
-$('btn-open').addEventListener('click', openCmd);
+// What each command does. The toolbar, the native menu and the keyboard all call `run(id)`.
+setHandlers({
+  new: { run: newCmd },
+  close_tab: { run: closeCmd },
+  reopen_tab: { run: reopenCmd },
+  next_tab: { run: () => queue('Could not switch tabs', () => switchBy(1)) },
+  prev_tab: { run: () => queue('Could not switch tabs', () => switchBy(-1)) },
+  open: { run: openCmd },
+  save: { run: () => void save() },
+  save_as: { run: saveAsCmd },
+  choose_folder: { run: () => void chooseFolder().catch(report('Could not choose the folder')) },
+  sample: { run: () => queue('Could not create a document', () => newDoc(sample)) },
+  preview: { run: () => setPreview(!previewOn), checked: () => previewOn },
+  results: { run: () => setResults(!resultsOn), checked: () => resultsOn },
+  minimap: { run: () => updateAppearance({ minimap: !appearance().minimap }), checked: () => appearance().minimap },
+  appearance: { run: () => togglePopover(true) },
+  settings: { run: () => toggleSettings() },
+  mode_auto: { run: () => setMode('auto') },
+  mode_light: { run: () => setMode('light') },
+  mode_dark: { run: () => setMode('dark') },
+  next_theme: { run: nextTheme },
+  zoom_in: { run: () => zoom(1) },
+  zoom_out: { run: () => zoom(-1) },
+  zoom_reset: { run: () => zoom(0) },
+});
+
+$('btn-new').addEventListener('click', () => run('new'));
+$('btn-open').addEventListener('click', () => run('open'));
 $('btn-recent').addEventListener('click', (e) => void showRecent(e.currentTarget as HTMLElement).catch(report('Could not list recent documents')));
-$('btn-save').addEventListener('click', () => void save());
+$('btn-save').addEventListener('click', () => run('save'));
 $<HTMLInputElement>('tg-preview').checked = previewOn;
-$<HTMLInputElement>('tg-preview').addEventListener('change', (e) => setPreview((e.target as HTMLInputElement).checked));
-$<HTMLInputElement>('tg-results').addEventListener('change', (e) => setResults((e.target as HTMLInputElement).checked));
-$<HTMLInputElement>('tg-minimap').addEventListener('change', (e) => updateAppearance({ minimap: (e.target as HTMLInputElement).checked }));
-$('btn-sample').addEventListener('click', () => queue('Could not create a document', () => newDoc(sample)));
-$('tab-new').addEventListener('click', newCmd);
+$<HTMLInputElement>('tg-preview').addEventListener('change', () => run('preview'));
+$<HTMLInputElement>('tg-results').addEventListener('change', () => run('results'));
+$<HTMLInputElement>('tg-minimap').addEventListener('change', () => run('minimap'));
+$('btn-sample').addEventListener('click', () => run('sample'));
+$('tab-new').addEventListener('click', () => run('new'));
 
 window.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
   const k = e.key.toLowerCase();
-  if (k === '+' || k === '=' || k === '-' || k === '_' || k === '0') {
+  const go = (id: string) => {
     e.preventDefault();
-    zoom(k === '0' ? 0 : k === '-' || k === '_' ? -1 : 1);
-  } else if (k === 's') {
-    e.preventDefault();
-    if (e.shiftKey) saveAsCmd();
-    else void save();
-  } else if (k === 'o') {
-    e.preventDefault();
-    openCmd();
-  } else if (k === 't') {
-    e.preventDefault();
-    if (e.shiftKey) reopenCmd();
-    else newCmd();
-  } else if (k === 'w') {
-    e.preventDefault();
-    closeCmd();
-  } else if (e.key === 'Tab' && e.ctrlKey) {
-    e.preventDefault();
-    queue('Could not switch tabs', () => switchBy(e.shiftKey ? -1 : 1));
-  } else if (/^[1-9]$/.test(k) && !e.shiftKey && !e.altKey) {
+    run(id);
+  };
+  if (k === '+' || k === '=') go('zoom_in');
+  else if (k === '-' || k === '_') go('zoom_out');
+  else if (k === '0') go('zoom_reset');
+  else if (k === ',') go('settings');
+  else if (k === 's') go(e.shiftKey ? 'save_as' : 'save');
+  else if (k === 'o') go('open');
+  else if (k === 't') go(e.shiftKey ? 'reopen_tab' : 'new');
+  else if (k === 'w') go('close_tab');
+  else if (e.key === 'Tab' && e.ctrlKey) go(e.shiftKey ? 'prev_tab' : 'next_tab');
+  else if (/^[1-9]$/.test(k) && !e.shiftKey && !e.altKey) {
     const n = Number(k);
     e.preventDefault();
     queue('Could not switch tabs', async () => tabs[n - 1] && show(tabs[n - 1].doc));
@@ -535,25 +556,10 @@ if (inTauri && /Mac/.test(navigator.platform)) {
   document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
 }
 onMenuCommand((id) => {
-  if (id === 'new') newCmd();
-  else if (id === 'close_tab') closeCmd();
-  else if (id === 'reopen_tab') reopenCmd();
-  else if (id === 'open') openCmd();
-  else if (id === 'choose_folder') void chooseFolder().catch(report('Could not choose the folder'));
-  else if (id.startsWith('recent:')) {
+  if (id.startsWith('recent:')) {
     const doc = recentMenu[Number(id.slice(7))];
     if (doc) queue('Could not open file', () => show(doc));
-  } else if (id === 'save') void save();
-  else if (id === 'save_as') saveAsCmd();
-  else if (id === 'preview') setPreview(!previewOn);
-  else if (id === 'results') setResults(!resultsOn);
-  else if (id === 'minimap') updateAppearance({ minimap: !appearance().minimap });
-  else if (id === 'appearance') togglePopover(true);
-  else if (id.startsWith('mode_')) setMode(id.slice(5) as Mode);
-  else if (id === 'zoom_in') zoom(1);
-  else if (id === 'zoom_out') zoom(-1);
-  else if (id === 'zoom_reset') zoom(0);
-  else if (id === 'next_theme') nextTheme();
+  } else run(id);
 });
 onOpenRequest((doc) => queue('Could not open file', () => show(doc)));
 onCloseRequest(() => void save().finally(() => invoke('exit_app')));
