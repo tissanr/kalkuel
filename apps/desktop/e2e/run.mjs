@@ -113,8 +113,9 @@ const tests = {
     await b.execute(() => localStorage.setItem('kalkuel:appearance', JSON.stringify({ toolbar: 'off' })));
     await b.refresh();
     await ready(b);
-    // WebDriver key events do not reach the native menu accelerator, so call what the menu runs for ⌘Q/Ctrl+Q
-    await b.execute(() => window.__kalkuelClose());
+    // WebDriver key events do not reach the native menu accelerator, so call what the menu runs for ⌘Q/Ctrl+Q.
+    // Run it after this call has returned: quitting while WebDriver waits for the answer ends the session with an error.
+    await b.execute(() => void setTimeout(() => window.__kalkuelClose(), 100));
     await b.waitUntil(async () => spawnSync('pgrep', ['-x', 'kalkuel-desktop']).status !== 0, {
       timeoutMsg: 'the app is still running after Ctrl+Q',
     });
