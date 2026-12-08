@@ -110,6 +110,28 @@ button {
 .desktop-mac .bar {
   padding-left: 96px;
 }
+/* Toolbar modes (toolbar.ts). Reveal: the row stays, only its contents fade, so nothing below moves.
+   Off: no row; ⌘⇧B shows it (body.tb-shown). Desktop on macOS: the tab bar then holds the traffic lights. */
+body[data-toolbar='reveal'] .bar > * {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 150ms,
+    visibility 0s 150ms;
+}
+body[data-toolbar='reveal'].tb-shown .bar > * {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 150ms;
+}
+body[data-toolbar='off']:not(.tb-shown) .bar {
+  display: none;
+}
+.desktop-mac body[data-toolbar='off']:not(.tb-shown) .tabbar {
+  padding-left: 80px;
+}
 .brand {
   display: flex;
   align-items: center;
@@ -557,6 +579,20 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.st-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.st-select select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 3px 6px;
 }
 .st-keys {
   display: grid;

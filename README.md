@@ -41,6 +41,8 @@ npm run build      # production build to apps/web/dist
 
 `⌘,` / `Ctrl+,` (or Settings… in the menu) opens a settings page over the whole window; Escape, `⌘,` again or × closes it. Appearance has the same controls as the Appearance popover, View has the Live Preview, Results and Minimap switches, Keyboard lists all shortcuts. Changes apply right away.
 
+The toolbar can be *Always* shown, *Reveal*ed when the mouse moves, or *Off* (View → Toolbar or the settings page); `⌘⇧B` / `Ctrl+⇧B` shows it for a moment.
+
 ## Own themes
 
 A theme is a small JSON file (max. 64 KB). Put it in the `Themes` folder inside the documents folder (desktop: Appearance → Show Themes Folder; *Save Current as Theme…* writes a file to start from) or import it in the browser (Appearance → Import Theme…). Colours left out keep the default; invalid files are skipped with a notice.

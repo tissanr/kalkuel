@@ -99,6 +99,26 @@ const tests = {
     await b.pause(500);
     assert.equal(await b.execute(() => document.querySelector('.cm-scroller').scrollTop), 0);
   },
+  async 'the toolbar mode set on the settings page changes the toolbar'(b) {
+    await ready(b);
+    assert.equal(await (await b.$('.bar')).isDisplayed(), true, 'toolbar is shown by default');
+    await b.keys(['Control', ',']);
+    await (await b.$('#st-toolbar')).selectByAttribute('value', 'off');
+    await b.waitUntil(async () => !(await (await b.$('.bar')).isDisplayed()), { timeoutMsg: 'toolbar did not go away in off' });
+    await (await b.$('#st-toolbar')).selectByAttribute('value', 'always');
+    await b.waitUntil(async () => (await b.$('.bar')).isDisplayed(), { timeoutMsg: 'toolbar did not come back' });
+  },
+  async 'the app can be quit with Ctrl+Q when the toolbar is off'(b) {
+    await ready(b);
+    await b.execute(() => localStorage.setItem('kalkuel:appearance', JSON.stringify({ toolbar: 'off' })));
+    await b.refresh();
+    await ready(b);
+    // WebDriver key events do not reach the native menu accelerator, so call what the menu runs for ⌘Q/Ctrl+Q
+    await b.execute(() => window.__kalkuelClose());
+    await b.waitUntil(async () => spawnSync('pgrep', ['-x', 'kalkuel-desktop']).status !== 0, {
+      timeoutMsg: 'the app is still running after Ctrl+Q',
+    });
+  },
   async 'theme toggle works'(b) {
     const seen = new Set();
     for (const mode of ['light', 'dark']) {

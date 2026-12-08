@@ -1,5 +1,5 @@
 import { COMMANDS, checked, run, shortcutLabel } from './commands';
-import { bindControls, onChange, renderInto, togglePopover } from './appearance';
+import { bindControls, current, onChange, renderInto, togglePopover } from './appearance';
 
 /** The settings page: a panel over the whole window. Appearance shares its controls with the popover. */
 let page: HTMLElement | null = null;
@@ -26,13 +26,19 @@ function build(): HTMLElement {
     label.innerHTML = `<input type="checkbox" role="switch" data-cmd="${c.id}" /><span>${c.title}</span>`;
     view.append(label);
   }
+  view.insertAdjacentHTML(
+    'afterbegin',
+    `<label class="st-select">Toolbar <select id="st-toolbar"><option value="always">Always</option><option value="reveal">Reveal</option><option value="off">Off</option></select></label>`,
+  );
   const keys = el.querySelector('.st-keys')!;
   for (const c of COMMANDS.filter((c) => c.shortcut)) {
     keys.insertAdjacentHTML('beforeend', `<dt>${c.title}</dt><dd><kbd>${shortcutLabel(c.shortcut!)}</kbd></dd>`);
   }
   el.querySelector('.st-close')!.addEventListener('click', () => toggleSettings(false));
   el.querySelector('.st-view')!.addEventListener('change', (e) => {
-    const cmd = (e.target as HTMLElement).dataset.cmd;
+    const t = e.target as HTMLElement;
+    if (t.id === 'st-toolbar') run(`toolbar_${(t as HTMLSelectElement).value}`);
+    const cmd = t.dataset.cmd;
     if (cmd) run(cmd);
     render();
   });
@@ -44,6 +50,7 @@ function render() {
   if (!page) return;
   const scroll = page.querySelector('.st-body')!.scrollTop;
   renderInto(page.querySelector('#st-appearance')!, false);
+  page.querySelector<HTMLSelectElement>('#st-toolbar')!.value = current().toolbar;
   page.querySelectorAll<HTMLInputElement>('[data-cmd]').forEach((i) => (i.checked = checked(i.dataset.cmd!)));
   page.querySelector('.st-body')!.scrollTop = scroll;
 }

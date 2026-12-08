@@ -1,0 +1,104 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openDoc } from './helpers';
+
+test.use({ viewport: { width: 1100, height: 700 } });
+
+const appearance = (o: object) => ({ 'kalkuel:appearance': JSON.stringify({ mode: 'light', ...o }) });
+const contents = (page: Page) => page.locator('.bar > .actions');
+const box = (page: Page, sel: string) => page.locator(sel).boundingBox();
+
+test('reveal: hidden while typing, a mouse move fades it in, 1.5 s without moving fades it out', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  await page.locator('.cm-content').click();
+  await page.keyboard.type(' + 2');
+  await expect(contents(page)).toBeHidden();
+  await page.mouse.move(600, 400);
+  await page.mouse.move(610, 410);
+  await expect(contents(page)).toBeVisible();
+  await expect(contents(page)).toBeHidden({ timeout: 4000 });
+});
+
+test('reveal: typing hides it right away', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  await page.mouse.move(600, 400);
+  await page.mouse.move(610, 410);
+  await expect(contents(page)).toBeVisible();
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('x');
+  await expect(contents(page)).toBeHidden({ timeout: 1000 });
+});
+
+test('reveal: stays while the pointer is over the toolbar or the Open dropdown is open', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  await page.mouse.move(600, 400);
+  await page.mouse.move(610, 410);
+  await expect(contents(page)).toBeVisible();
+  await page.locator('#btn-save').hover();
+  await page.waitForTimeout(2200);
+  await expect(contents(page)).toBeVisible();
+  await page.locator('#btn-recent').click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.mouse.move(600, 500);
+  await page.waitForTimeout(2200);
+  await expect(contents(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.cm-content').click();
+  await page.mouse.move(620, 520);
+  await expect(contents(page)).toBeHidden({ timeout: 4000 });
+});
+
+test('reveal: the editor and the tab bar do not move when the toolbar appears', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  const before = [await box(page, '.tabbar'), await box(page, '.cm-editor')];
+  await page.mouse.move(600, 400);
+  await page.mouse.move(610, 410);
+  await expect(contents(page)).toBeVisible();
+  expect([await box(page, '.tabbar'), await box(page, '.cm-editor')]).toEqual(before);
+});
+
+test('off: no toolbar, the tab bar is at the top, ⌘⇧B shows it, ⌘K and ⌘, still work', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'off' }));
+  await expect(page.locator('.bar')).toBeHidden();
+  expect((await box(page, '.tabbar'))!.y).toBe(0);
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(page.locator('.bar')).toBeVisible();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(page.locator('.bar')).toBeHidden();
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('#settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings')).toHaveCount(0);
+});
+
+test('always: ⌘⇧B only says so in the status bar', async ({ page }) => {
+  await openDoc(page, 'a = 1');
+  await page.keyboard.press('Control+Shift+B');
+  await expect(page.locator('#status-msg')).toHaveText('Toolbar is always shown');
+  await expect(page.locator('#status-msg')).toBeHidden({ timeout: 4000 });
+  await expect(page.locator('.bar')).toBeVisible();
+});
+
+test('the mode is set on the settings page and survives a reload; tabs, status bar and minimap keep their settings', async ({ page }) => {
+  await openDoc(page, 'a = 1');
+  await page.keyboard.press('Control+,');
+  await page.locator('#st-toolbar').selectOption('off');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bar')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.bar')).toBeHidden();
+  for (const mode of ['always', 'reveal', 'off']) {
+    await page.keyboard.press('Control+,');
+    await page.locator('#st-toolbar').selectOption(mode);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.tabbar')).toBeVisible();
+    await expect(page.locator('.status')).toBeVisible();
+    await expect(page.locator('#minimap')).toBeVisible();
+  }
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kalkuel:appearance')!).toolbar)).toBe('off');
+  await page.keyboard.press('Control+,');
+  await page.locator('#settings [data-cmd="minimap"]').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#minimap')).toBeHidden();
+  await expect(page.locator('.tabbar')).toBeVisible();
+});
