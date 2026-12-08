@@ -1,6 +1,6 @@
 # Roadmap (done): Workspace – several documents in tabs, saved automatically
 
-**Status: done** (all steps merged into `dev` on 2026-12-04, tested on a Mac; issue #48 closed). Followed by the Appearance roadmap (`ROADMAP.md`).
+**Status: done** (all steps merged into `dev` on 2026-12-04, tested on a Mac; issue #48 closed). Followed by the [Appearance roadmap](2026-12-appearance.md).
 
 Today Kalkül has one document. New, Open and Example replace it, and T4 asks before unsaved text is lost. Numi works differently: every note is kept, nothing has to be saved. This roadmap brings that to Kalkül (issue #48, decisions from 2026-12-04):
 
