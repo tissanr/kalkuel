@@ -503,7 +503,15 @@ export function update(patch: Partial<Settings>) {
   save(settings);
   apply(settings);
   renderButton();
+  refresh();
+}
+
+const listeners: (() => void)[] = [];
+/** Called after every change of the settings (the settings page redraws). */
+export const onChange = (fn: () => void) => void listeners.push(fn);
+function refresh() {
   if (pop) renderPopover();
+  listeners.forEach((f) => f());
 }
 
 /** Choosing a mode while a one-mode theme is active goes back to the default theme. */
@@ -529,7 +537,11 @@ export function nextTheme() {
 }
 
 function renderPopover() {
-  if (!pop) return;
+  if (pop) renderInto(pop, true);
+}
+
+/** The controls, once for the popover and once for the settings page. */
+export function renderInto(el: HTMLElement, title: boolean) {
   const mk = (label: string, on: boolean, attrs: string) =>
     `<button type="button" aria-pressed="${on}" ${attrs}>${label}</button>`;
   const fixed = themeOf(settings.theme)?.only;
@@ -537,7 +549,7 @@ function renderPopover() {
   const hint = fixed
     ? `<div class="ap-info ap-hint">This theme is ${fixed} only. Choosing another mode goes back to Kalkül.</div>`
     : '';
-  const scrolled = pop.querySelector('.ap-themes')?.scrollTop ?? 0;
+  const scrolled = el.querySelector('.ap-themes')?.scrollTop ?? 0;
   const themeButton = (id: string, t: ColourTheme) => {
     const prev = (k: Tokens, bg: string, fg: string) =>
       `<span class="ap-prev" style="background:${esc(k.bg ?? bg)};color:${esc(k.result ?? fg)}">Aa<i style="background:${esc(k.accent ?? fg)}"></i></span>`;
@@ -580,8 +592,8 @@ function renderPopover() {
   const spacings = (Object.keys(SPACINGS) as Settings['spacing'][])
     .map((k) => mk(SPACINGS[k].name, settings.spacing === k, `data-spacing="${k}"`))
     .join('');
-  pop.innerHTML = `
-    <div class="ap-title">Appearance</div>
+  el.innerHTML = `
+    ${title ? '<div class="ap-title">Appearance</div>' : ''}
     <div class="ap-label">Mode</div><div class="ap-row ap-modes">${modes}</div>${hint}
     <div class="ap-label">Theme</div><div class="ap-themes">${themes}</div>
     <div class="ap-row ap-ownactions">${ownActions}</div>${saveRow}${info ? `<div class="ap-info" role="status">${esc(info)}</div>` : ''}${bad}
@@ -593,7 +605,7 @@ function renderPopover() {
     <div class="ap-row ap-size"><button type="button" data-zoom="-1" aria-label="Smaller">−</button><output>${settings.size} px</output><button type="button" data-zoom="1" aria-label="Bigger">+</button></div>
     <div class="ap-label">Line spacing</div><div class="ap-row ap-spacings">${spacings}</div>`;
   // the list scrolls: keep its position, and the selected theme in view
-  const list = pop.querySelector<HTMLElement>('.ap-themes')!;
+  const list = el.querySelector<HTMLElement>('.ap-themes')!;
   list.scrollTop = scrolled;
   const sel = list.querySelector<HTMLElement>('[aria-pressed="true"]');
   if (sel && (sel.offsetTop < list.scrollTop || sel.offsetTop + sel.offsetHeight > list.scrollTop + list.clientHeight)) {
@@ -607,7 +619,7 @@ let info = '';
 
 function fail(e: unknown) {
   info = e instanceof Error ? e.message : String(e);
-  if (pop) renderPopover();
+  refresh();
 }
 
 /** Browser: a theme file picked by the user. A bad one is only listed as skipped; nothing changes. */
@@ -704,19 +716,26 @@ export function togglePopover(open = !pop) {
   renderPopover();
   placePopover();
   window.addEventListener('resize', placePopover);
-  pop.addEventListener('click', (e) => {
+  bindControls(pop);
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', onKey, true);
+}
+
+/** Click, change and input handling of the controls in `el` (popover and settings page). */
+export function bindControls(el: HTMLElement) {
+  el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.import !== undefined) pop?.querySelector<HTMLInputElement>('#ap-import')?.click();
+    if (d.import !== undefined) el.querySelector<HTMLInputElement>('#ap-import')?.click();
     else if (d.remove) void removeOwn(d.remove).catch(fail);
     else if (d.reveal !== undefined) void invoke('themes_reveal').catch(fail);
     else if (d.saveOpen !== undefined) {
       saving = true;
-      renderPopover();
-      pop?.querySelector<HTMLInputElement>('#ap-save-name')?.select();
+      refresh();
+      el.querySelector<HTMLInputElement>('#ap-save-name')?.select();
     } else if (d.saveDo !== undefined) {
-      const name = pop?.querySelector<HTMLInputElement>('#ap-save-name')?.value ?? '';
+      const name = el.querySelector<HTMLInputElement>('#ap-save-name')?.value ?? '';
       void saveCurrent(name).catch(fail);
     } else if (b.dataset.mode) setMode(b.dataset.mode as Mode);
     else if (b.dataset.themeId) chooseTheme(b.dataset.themeId);
@@ -725,11 +744,11 @@ export function togglePopover(open = !pop) {
     else if (b.dataset.zoom) zoom(Number(b.dataset.zoom));
     else if (b.dataset.accent !== undefined) update({ accent: b.dataset.accent || null });
   });
-  pop.addEventListener('change', (e) => {
+  el.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === 'ap-import' && el.files?.[0]) void importFile(el.files[0]).catch(fail);
   });
-  pop.addEventListener('input', (e) => {
+  el.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === 'ap-picker') {
       settings = { ...settings, accent: el.value };
@@ -737,8 +756,6 @@ export function togglePopover(open = !pop) {
       apply(settings); // no re-render: the picker stays open
     }
   });
-  document.addEventListener('mousedown', outside, true);
-  document.addEventListener('keydown', onKey, true);
 }
 
 /** Applies the saved settings and wires the Theme button. */

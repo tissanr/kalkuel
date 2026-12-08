@@ -484,19 +484,89 @@ svg {
   box-shadow: var(--shadow-pop);
   font-size: 13px;
 }
-.popover button {
+.popover button,
+#settings #st-appearance button {
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: none;
   color: var(--text);
   cursor: pointer;
 }
-.popover button:hover {
+.popover button:hover,
+#settings #st-appearance button:hover {
   background: var(--hover);
 }
-.popover button[aria-pressed='true'] {
+.popover button[aria-pressed='true'],
+#settings #st-appearance button[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+/* Settings page: a panel over the whole window */
+#settings {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.st-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.st-head h1 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--heading);
+}
+.st-close {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 20px;
+  cursor: pointer;
+}
+.st-body {
+  flex: 1;
+  overflow-y: auto;
+  width: min(560px, 100%);
+  margin: 0 auto;
+  padding: 8px 20px 32px;
+  box-sizing: border-box;
+}
+#settings h2 {
+  margin: 22px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#settings .ap-themes {
+  max-height: 260px;
+}
+.st-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-keys {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  margin: 0;
+}
+.st-keys dt,
+.st-keys dd {
+  margin: 0;
 }
 .ap-title {
   margin-bottom: 8px;

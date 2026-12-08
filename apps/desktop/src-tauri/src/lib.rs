@@ -204,6 +204,8 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     }
     let open_recent = open_recent.build()?;
     open_recent.set_enabled(!recent.is_empty())?;
+    // The page handles ⌘/Ctrl+, itself. macOS: in the app menu; elsewhere: in File.
+    let settings = item("settings", "Settings…", None)?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item("new", "New Tab", None)?)
         .item(&item("close_tab", "Close Tab", None)?)
@@ -219,7 +221,7 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     // On macOS it sits in the app menu (Kalkül), with About, Hide etc.; elsewhere at the end of File.
     let quit = item("quit", QUIT_LABEL, Some(QUIT_ACCELERATOR))?;
     #[cfg(not(target_os = "macos"))]
-    let file = file.separator().item(&quit);
+    let file = file.item(&settings).separator().item(&quit);
     let file = file.build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo()
@@ -253,6 +255,8 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     {
         let app_menu = SubmenuBuilder::new(app, "Kalkül")
             .about(None)
+            .separator()
+            .item(&settings)
             .separator()
             .services()
             .separator()
