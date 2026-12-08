@@ -16,7 +16,9 @@ The app is not signed with an Apple Developer ID yet, so macOS refuses the first
 
 ## Where documents live
 
-Every document saves itself as you type, there is no Save to forget. In the app each document is a plain `.md` file in `~/Documents/Kalkül/`, named after its first heading (`Einkauf.md`), so you can use the folder with Finder, Git or iCloud; files opened from elsewhere are saved at their own place (File → Open Recent brings them back; File → Choose Documents Folder… moves the folder; double-click a tab to rename it, right-click for Move to Trash). In the browser the documents are kept in the browser's storage (IndexedDB). Save as… (⌘⇧S) writes a copy anywhere.
+Every document saves itself as you type, there is no Save to forget. In the app each document is a plain `.md` file in `~/Documents/Kalkül/`, named after its first heading (`Einkauf.md`), so you can use the folder with Finder, Git or iCloud; files opened from elsewhere are saved at their own place (File → Open Recent brings them back; double-click a tab to rename it, right-click for Move to Trash). In the browser the documents are kept in the browser's storage (IndexedDB). Save as… (⌘⇧S) writes a copy anywhere.
+
+To keep them somewhere else, e.g. in Dropbox or iCloud Drive: Settings (`⌘,`) → Documents → **Change…** (or File → Choose Documents Folder…), pick the folder, then choose **Move N documents** (they and the `Themes` folder move along; nothing is overwritten, a taken name gets a number) or **Leave them where they are**.
 
 ## Development
 
@@ -43,7 +45,7 @@ npm run build      # production build to apps/web/dist
 
 ## Settings
 
-`⌘,` / `Ctrl+,` (or Settings… in the menu) opens a settings page over the whole window; Escape, `⌘,` again or × closes it. Appearance has the same controls as the Appearance popover, View has the Live Preview, Results and Minimap switches, Keyboard lists all shortcuts. Changes apply right away.
+`⌘,` / `Ctrl+,` (or Settings… in the menu) opens a settings page over the whole window; Escape, `⌘,` again or × closes it. Appearance has the same controls as the Appearance popover, View has the Live Preview, Results and Minimap switches, Documents shows (and in the app changes) where documents live, Keyboard lists all shortcuts. Changes apply right away.
 
 The toolbar can be *Always* shown, *Reveal*ed when the mouse moves, or *Off* (View → Toolbar or the settings page); `⌘⇧B` / `Ctrl+⇧B` shows it for a moment.
 

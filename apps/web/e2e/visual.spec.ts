@@ -162,6 +162,49 @@ for (const [name, mode, size] of SETTINGS_VIEWS) {
   });
 }
 
+// Documents section of the settings page. The desktop one runs on a stand-in for the app's Rust
+// commands (only what the page calls at start), with a long folder path.
+const LONG_FOLDER = '/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/Shared with the family/Haushalt und Finanzen/Kalkül';
+async function fakeDesktop(page: Page, folder: string) {
+  await page.addInitScript((folder) => {
+    const texts = new Map<string, string>();
+    const doc = (id: string) => ({ id, name: id.split('/').pop(), external: false, modified: 1 });
+    const answers: Record<string, (a: Record<string, string>) => unknown> = {
+      docs_create: (a) => {
+        const id = `${folder}/Notes ${texts.size + 1}.md`;
+        texts.set(id, a.text);
+        return doc(id);
+      },
+      docs_read: (a) => texts.get(a.id) ?? '',
+      docs_write: (a) => (texts.set(a.id, a.text), doc(a.id)),
+      docs_list: () => [...texts.keys()].map(doc),
+      docs_stat: (a) => (texts.has(a.id) ? doc(a.id) : null),
+      docs_reopen: (a) => (texts.has(a.id) ? doc(a.id) : null),
+      docs_state: () => ({}),
+      themes_list: () => [],
+      omarchy_themes: () => ({ present: false, active: null }),
+      docs_folder_path: () => folder,
+    };
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, a: Record<string, string> = {}) => answers[cmd]?.(a) ?? null,
+    };
+  }, folder);
+}
+
+for (const [name, desktop] of [
+  ['settings-documents-desktop', true],
+  ['settings-documents-browser', false],
+] as const) {
+  test(name, async ({ page }) => {
+    if (desktop) await fakeDesktop(page, LONG_FOLDER);
+    await openDoc(page, '# Notes\n1 + 1', appearance({ mode: 'light' }));
+    await page.keyboard.press('Control+,');
+    if (desktop) await expect(page.locator('.st-path')).toHaveText(LONG_FOLDER);
+    await page.locator('#settings h2', { hasText: 'Documents' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await shot(page, name);
+  });
+}
+
 // Toolbar modes (look at the images: the row keeps its height in reveal, is gone in off)
 test('toolbar-reveal-hidden', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'reveal' }));

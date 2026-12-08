@@ -594,6 +594,55 @@ svg {
   border-radius: 6px;
   padding: 3px 6px;
 }
+.st-docs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.st-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* a long path keeps its end (the folder's name) visible */
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 12px var(--mono, monospace);
+  cursor: pointer;
+}
+.st-path:hover {
+  border-color: var(--border-strong);
+}
+.st-docs-change {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.st-docs-change:hover {
+  background: var(--hover);
+}
+.st-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.st-docs-msg {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  line-height: 1.45;
+}
 .st-keys {
   display: grid;
   grid-template-columns: 1fr auto;
