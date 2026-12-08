@@ -1,5 +1,6 @@
 import { COMMANDS, checked, run, shortcutLabel } from './commands';
 import { bindControls, current, onChange, renderInto, togglePopover } from './appearance';
+import { inTauri, invoke } from './files';
 
 /** The settings page: a panel over the whole window. Appearance shares its controls with the popover. */
 let page: HTMLElement | null = null;
@@ -17,6 +18,7 @@ function build(): HTMLElement {
     <div class="st-body">
       <section><h2>Appearance</h2><div id="st-appearance"></div></section>
       <section><h2>View</h2><div class="st-view"></div></section>
+      <section><h2>Documents</h2>${documents()}</section>
       <section><h2>Keyboard</h2><dl class="st-keys"></dl></section>
     </div>`;
   const view = el.querySelector('.st-view')!;
@@ -43,7 +45,39 @@ function build(): HTMLElement {
     render();
   });
   bindControls(el.querySelector('#st-appearance')!);
+  el.querySelector('.st-path')?.addEventListener('click', () => void invoke('docs_reveal').catch((e) => showFolder(`${e}`)));
+  el.querySelector('.st-docs-change')?.addEventListener('click', () => run('choose_folder'));
   return el;
+}
+
+const reveal = /Mac/.test(navigator.platform) ? 'Show in Finder' : 'Show in the file manager';
+
+/** The Documents section: the folder and Change… on the desktop; in the browser only a line. */
+function documents(): string {
+  if (!inTauri) return `<p class="st-note">Documents are stored in this browser.</p>`;
+  return `
+    <div class="st-docs-row">
+      <button type="button" class="st-path" title="${reveal}"><bdi dir="ltr"></bdi></button>
+      <button type="button" class="st-docs-change">Change…</button>
+    </div>
+    <p class="st-note">New documents are saved in this folder. Change… picks another one (e.g. in Dropbox or iCloud Drive) and can move the documents there; nothing is overwritten.</p>
+    <p class="st-docs-msg" hidden></p>`;
+}
+
+/** Desktop: shows the documents folder again, and `message` (what the last change did) if given. */
+export async function showFolder(message?: string) {
+  if (!page || !inTauri) return;
+  const folder = (await invoke('docs_folder_path')) as string;
+  const path = page?.querySelector('.st-path');
+  if (path) {
+    path.querySelector('bdi')!.textContent = folder;
+    path.setAttribute('aria-label', `${folder} – ${reveal}`);
+  }
+  const msg = page?.querySelector<HTMLElement>('.st-docs-msg');
+  if (msg && message !== undefined) {
+    msg.textContent = message;
+    msg.hidden = !message;
+  }
 }
 
 function render() {
@@ -79,6 +113,7 @@ export function toggleSettings(open = !page) {
   render();
   page.focus();
   document.addEventListener('keydown', onKey, true);
+  void showFolder().catch(console.error);
 }
 
 onChange(render);

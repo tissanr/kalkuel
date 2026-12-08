@@ -15,7 +15,7 @@ import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, on
 import { store as docs, type Doc, type WorkspaceState } from './store';
 import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom } from './appearance';
 import { run, setHandlers } from './commands';
-import { toggleSettings } from './settings';
+import { showFolder, toggleSettings } from './settings';
 import { initPalette, togglePalette } from './palette';
 import { initToolbar, showToolbar } from './toolbar';
 import { minimap } from './minimap';
@@ -451,9 +451,59 @@ async function showRecent(button: HTMLElement) {
   );
 }
 
+/** What the desktop's `docs_move_to` did: `[old id, new id]` pairs, files left in the old folder and why. */
+type Moved = { folder: string; moved: [string, string][]; left: string[]; error: string | null };
+
+/** Tell what changing the folder did: under the tab bar and in the settings page. */
+function folderNotice(text: string) {
+  notice(text);
+  void showFolder(text).catch(console.error);
+}
+
+/**
+ * Change… (settings page) and File → Choose Documents Folder…: pick a folder, then (native dialog)
+ * move the documents there, leave them where they are, or cancel. Edits are saved first; the
+ * moving runs in the save queue, so no write reaches a file while it moves.
+ */
 async function chooseFolder() {
-  const folder = await invoke('pick_folder');
-  if (folder) notice(`New documents are saved in ${folder}`);
+  if (!inTauri) return; // the browser keeps documents in its own storage
+  const to =(await invoke('pick_folder')) as string | null;
+  if (!to) return;
+  let answer: string;
+  try {
+    answer = (await invoke('ask_move', { to })) as string;
+  } catch (e) {
+    return folderNotice(`This folder can't be used. ${e}`);
+  }
+  if (answer !== 'move' && answer !== 'leave') return;
+  await save();
+  if (pending && current) throw new Error(`${current.name} could not be saved`);
+  let text = '';
+  const change = saving.then(async () => {
+    let pairs: [string, string][] = [];
+    if (answer === 'leave') {
+      const folder = (await invoke('docs_set_folder', { to })) as string;
+      text = `New documents are saved in ${folder}. The documents stay where they were.`;
+    } else {
+      const r = (await invoke('docs_move_to', { to })) as Moved;
+      pairs = r.moved;
+      const n = (k: number) => `${k} document${k === 1 ? '' : 's'}`;
+      text = `Moved ${n(r.moved.length)} to ${r.folder}.`;
+      if (r.error) text += ` Not moved (they stay in the old folder and keep working from there): ${r.left.join(', ')}. ${r.error}`;
+    }
+    // the open tabs, recently closed and recent documents follow; documents left behind are now from elsewhere
+    const map = new Map(pairs);
+    const swap = (id: string) => map.get(id) ?? id;
+    for (const t of tabs) t.doc = (await docs.stat(swap(t.doc.id))) ?? { ...t.doc, id: swap(t.doc.id) };
+    closedIds = closedIds.map(swap);
+    recentIds = recentIds.map(swap);
+    if (activeTab) setCurrent(activeTab.doc);
+    await saveWorkspace();
+  });
+  saving = change.catch(() => {});
+  await change;
+  void syncRecentMenu();
+  folderNotice(text);
 }
 
 /** Save as…: a copy where the user chooses; the document on screen stays where it is. */
@@ -495,7 +545,7 @@ setHandlers({
   open: { run: openCmd },
   save: { run: () => void save() },
   save_as: { run: saveAsCmd },
-  choose_folder: { run: () => void chooseFolder().catch(report('Could not choose the folder')) },
+  choose_folder: { run: () => queue('Could not change the documents folder', chooseFolder) },
   sample: { run: () => queue('Could not create a document', () => newDoc(sample)) },
   preview: { run: () => setPreview(!previewOn), checked: () => previewOn },
   results: { run: () => setResults(!resultsOn), checked: () => resultsOn },

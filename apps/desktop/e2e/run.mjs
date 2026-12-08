@@ -316,6 +316,97 @@ const fileTests = {
   },
 };
 
+/** Escape closes the settings page. */
+async function closeSettings(b) {
+  await b.keys(''); // the WebDriver key code (a plain 'Escape' would be typed as text)
+  await b.$('#settings').waitForExist({ reverse: true, timeoutMsg: 'the settings page did not close' });
+}
+
+/** Opens the settings page and waits until it shows `folder` as the documents folder. */
+async function settingsShow(b, folder) {
+  if (!(await b.$('#settings').isExisting())) await b.keys(['Control', ',']);
+  const shown = () => b.$('.st-path').getProperty('textContent');
+  await b.waitUntil(async () => (await shown()) === folder, { timeoutMsg: `the settings page does not show ${folder}` });
+}
+
+/** Writes `# One` (→ One.md in `docs`), then Settings → Documents → Change…; the answer comes from KALKUEL_MOVE_ANSWER. */
+async function oneThenChange(b, docs, to) {
+  await type(b, '# One');
+  await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
+  mkdirSync(to, { recursive: true });
+  await settingsShow(b, docs);
+  await (await b.$('.st-docs-change')).click();
+}
+
+// Changing the documents folder: KALKUEL_PICK_FOLDER is what the folder dialog returns, KALKUEL_MOVE_ANSWER answers "move them?".
+const folderTests = {
+  async 'Move: the documents are in the new folder, not in the old one, and edits are written there'(b, _file, env, docs) {
+    const to = env.KALKUEL_PICK_FOLDER;
+    await oneThenChange(b, docs, to);
+    await settingsShow(b, to);
+    assert.deepEqual(files(to), ['One.md', 'Welcome to Kalkül.md']);
+    assert.deepEqual(files(docs), []);
+    assert.equal(readFileSync(join(to, 'One.md'), 'utf8'), '# One');
+    await closeSettings(b);
+    const names = () => b.execute(() => [...document.querySelectorAll('.tab-name')].map((t) => t.textContent).join());
+    assert.equal(await names(), 'Welcome to Kalkül,One');
+    assert.equal(await b.$('#filename').getProperty('textContent'), 'One.md');
+    await append(b, 'x = 5'); //  = Enter key
+    await b.waitUntil(() => existsSync(join(to, 'One.md')) && readFileSync(join(to, 'One.md'), 'utf8') === '# One\nx = 5', {
+      timeoutMsg: `edit not written to the new folder: ${files(to)}`,
+    });
+    assert.deepEqual(files(docs), []);
+  },
+  async 'Move, then a restart: the new folder is used and the tabs are back'(b, _file, env, docs) {
+    const to = env.KALKUEL_PICK_FOLDER;
+    await oneThenChange(b, docs, to);
+    await settingsShow(b, to);
+    // a real restart of the app (same data folder, same KALKUEL_DOCS_DIR)
+    await b.deleteSession();
+    stopApps();
+    const b2 = await session();
+    try {
+      await ready(b2);
+      assert.equal(await b2.$('#filename').getProperty('textContent'), 'One.md');
+      await settingsShow(b2, to);
+      await closeSettings(b2);
+      await type(b2, '# Two');
+      await b2.waitUntil(() => existsSync(join(to, 'Two.md')), { timeoutMsg: `no Two.md in the new folder: ${files(to)}` });
+      assert.deepEqual(files(docs), []);
+    } finally {
+      await b2.deleteSession().catch(() => {});
+    }
+  },
+  async 'Leave: new documents go to the new folder, the old tabs still save to the old place'(b, _file, env, docs) {
+    const to = env.KALKUEL_PICK_FOLDER;
+    await oneThenChange(b, docs, to);
+    await settingsShow(b, to);
+    assert.deepEqual(files(docs), ['One.md', 'Welcome to Kalkül.md']);
+    assert.deepEqual(files(to), []);
+    await closeSettings(b);
+    await append(b, 'x = 5'); //  = Enter key
+    await b.waitUntil(() => existsSync(join(docs, 'One.md')) && readFileSync(join(docs, 'One.md'), 'utf8') === '# One\nx = 5', {
+      timeoutMsg: `edit not written to the old place: ${files(docs)}`,
+    });
+    await type(b, '# Two');
+    await b.waitUntil(() => existsSync(join(to, 'Two.md')), { timeoutMsg: `no Two.md in the new folder: ${files(to)}` });
+    assert.deepEqual(files(docs), ['One.md', 'Welcome to Kalkül.md']);
+  },
+  async 'Cancel: nothing changes'(b, _file, env, docs) {
+    const to = env.KALKUEL_PICK_FOLDER;
+    await oneThenChange(b, docs, to);
+    await b.pause(1500);
+    await settingsShow(b, docs);
+    assert.deepEqual(files(docs), ['One.md', 'Welcome to Kalkül.md']);
+    assert.deepEqual(files(to), []);
+    await closeSettings(b);
+    await type(b, '# Two');
+    await b.waitUntil(() => existsSync(join(docs, 'Two.md')), { timeoutMsg: `no Two.md in the old folder: ${files(docs)}` });
+    assert.deepEqual(files(to), []);
+  },
+};
+const ANSWERS = { 'Move: ': 'move', 'Move, ': 'move', 'Leave:': 'leave', 'Cancel:': 'cancel' };
+
 // Resolves once tauri-driver accepts connections; fails if it exits or takes too long.
 async function driverReady(driver, port = 4444, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
@@ -341,7 +432,16 @@ function stopApps() {
   }
 }
 
-async function run(name, fn, file) {
+/** A new WebDriver session: starts the app (with the environment of the running tauri-driver). */
+const session = (file) =>
+  remote({
+    hostname: '127.0.0.1',
+    port: 4444,
+    logLevel: 'error',
+    capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app, args: file ? [file] : [] } },
+  });
+
+async function run(name, fn, file, extra = {}) {
   // clean data directory and documents folder per test: the app inherits them from tauri-driver
   const data = mkdtempSync(join(tmpdir(), 'kalkuel-e2e-'));
   const docs = join(data, 'Kalkül');
@@ -349,17 +449,13 @@ async function run(name, fn, file) {
     // a fake Omarchy: never the real one of the machine that runs the tests
     KALKUEL_OMARCHY_DIR: join(data, 'omarchy'),
     KALKUEL_OMARCHY_SHARE: join(data, 'omarchy-share'),
+    ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.replace('$DATA', data)])),
   };
   const driver = spawn('tauri-driver', [], { stdio: 'inherit', env });
   let b;
   try {
     await driverReady(driver);
-    b = await remote({
-      hostname: '127.0.0.1',
-      port: 4444,
-      logLevel: 'error',
-      capabilities: { 'wdio:enforceWebDriverClassic': true, 'tauri:options': { application: app, args: file ? [file] : [] } },
-    });
+    b = await session(file);
     await fn(b, file, env, docs);
     console.log(`ok   ${name}`);
     return true;
@@ -378,6 +474,11 @@ async function run(name, fn, file) {
 let failed = 0;
 for (const [name, fn] of Object.entries(tests)) {
   if (!(await run(name, fn))) failed++;
+}
+for (const [name, fn] of Object.entries(folderTests)) {
+  const answer = Object.entries(ANSWERS).find(([p]) => name.startsWith(p))[1];
+  const extra = { KALKUEL_PICK_FOLDER: join('$DATA', 'Dropbox', 'Kalkül'), KALKUEL_MOVE_ANSWER: answer };
+  if (!(await run(name, fn, undefined, extra))) failed++;
 }
 for (const [name, fn] of Object.entries(fileTests)) {
   const dir = mkdtempSync(join(tmpdir(), 'kalkuel-file-'));

@@ -3,11 +3,11 @@
 mod docs;
 mod omarchy;
 
-use docs::{Doc, Docs, ThemeFile, Written};
+use docs::{Doc, Docs, Moved, ThemeFile, Written};
 use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, State, WindowEvent};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 /// The file given on the command line (`kalkuel-desktop file.md`), as a document.
 #[tauri::command]
@@ -58,17 +58,119 @@ fn docs_reopen(docs: State<Docs>, id: String) -> Result<Doc, String> {
     docs.reopen(&id)
 }
 
-/// Native folder dialog: the new documents folder (null if cancelled).
+/// The documents folder.
+#[tauri::command]
+fn docs_folder_path(docs: State<Docs>) -> String {
+    docs.folder().to_string_lossy().into_owned()
+}
+
+/// Native folder dialog: a folder (null if cancelled). Nothing changes yet.
+/// `KALKUEL_PICK_FOLDER` (tests only) is returned instead of opening the dialog.
 #[tauri::command]
 async fn pick_folder(app: AppHandle, docs: State<'_, Docs>) -> Result<Option<String>, String> {
+    if let Some(p) = std::env::var_os("KALKUEL_PICK_FOLDER").filter(|p| !p.is_empty()) {
+        return Ok(Some(p.to_string_lossy().into_owned()));
+    }
     let picked = app
         .dialog()
         .file()
         .set_directory(docs.folder())
         .blocking_pick_folder()
         .and_then(|p| p.into_path().ok());
-    let Some(p) = picked else { return Ok(None) };
-    Ok(Some(docs.set_folder(&p)?.to_string_lossy().into_owned()))
+    Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// Asks whether to move the documents to `to`: `move`, `leave` or `cancel`. Fails (with the
+/// reason) for a folder that can't be used. Nothing to move: `leave` without asking.
+/// `KALKUEL_MOVE_ANSWER` (tests only) answers instead of the dialog.
+#[tauri::command]
+async fn ask_move(app: AppHandle, docs: State<'_, Docs>, to: String) -> Result<String, String> {
+    let plan = docs.plan(Path::new(&to))?;
+    if plan.documents == 0 && !plan.themes {
+        return Ok("leave".into());
+    }
+    if let Ok(a) = std::env::var("KALKUEL_MOVE_ANSWER") {
+        if ["move", "leave", "cancel"].contains(&a.as_str()) {
+            return Ok(a);
+        }
+    }
+    let name = Path::new(&plan.folder)
+        .file_name()
+        .map_or(plan.folder.clone(), |n| n.to_string_lossy().into_owned());
+    let n = plan.documents;
+    let yes = format!(
+        "Move {n} document{} to “{name}”",
+        if n == 1 { "" } else { "s" }
+    );
+    let no = "Leave them where they are".to_string();
+    let mut text = format!("New documents will be saved in {}.", plan.folder);
+    if plan.existing > 0 {
+        text += &format!(
+            "\n\nIt already has {} document{}; {} will show up as well.",
+            plan.existing,
+            if plan.existing == 1 { "" } else { "s" },
+            if plan.existing == 1 { "it" } else { "they" }
+        );
+    }
+    if plan.themes {
+        text += "\n\nMoving also takes the Themes folder along.";
+    }
+    text += "\n\nNothing is overwritten: a name that is taken gets a number.";
+    let answer = app
+        .dialog()
+        .message(text)
+        .title("Change the documents folder")
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            yes.clone(),
+            no.clone(),
+            "Cancel".into(),
+        ))
+        .blocking_show_with_result();
+    Ok(match answer {
+        MessageDialogResult::Yes => "move",
+        MessageDialogResult::No => "leave",
+        MessageDialogResult::Custom(s) if s == yes => "move",
+        MessageDialogResult::Custom(s) if s == no => "leave",
+        _ => "cancel",
+    }
+    .into())
+}
+
+/// Use `to` as the documents folder and move the documents there.
+#[tauri::command]
+fn docs_move_to(docs: State<Docs>, to: String) -> Result<Moved, String> {
+    docs.move_to(Path::new(&to))
+}
+
+/// Use `to` as the documents folder; the documents stay where they are.
+#[tauri::command]
+fn docs_set_folder(docs: State<Docs>, to: String) -> Result<String, String> {
+    Ok(docs
+        .set_folder(Path::new(&to))?
+        .to_string_lossy()
+        .into_owned())
+}
+
+/// Opens the documents folder in the file manager.
+#[tauri::command]
+fn docs_reveal(docs: State<Docs>) -> Result<(), String> {
+    reveal(&docs.folder())
+}
+
+/// Opens `dir` in the file manager (Finder, Explorer, …).
+fn reveal(dir: &Path) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 /// The own theme files (`<documents folder>/Themes/*.json`).
@@ -105,19 +207,7 @@ fn themes_save(docs: State<Docs>, name: String, text: String) -> Result<String, 
 /// Opens the Themes folder (created if needed) in the file manager.
 #[tauri::command]
 fn themes_reveal(docs: State<Docs>) -> Result<(), String> {
-    let dir = docs.themes_reveal()?;
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(opener)
-        .arg(&dir)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", dir.display()))
+    reveal(&docs.themes_reveal()?)
 }
 
 /// The page tells the names of the recent documents: File → Open Recent shows them.
@@ -390,7 +480,12 @@ pub fn run() {
             docs_stat,
             docs_discard,
             docs_reopen,
+            docs_folder_path,
             pick_folder,
+            ask_move,
+            docs_move_to,
+            docs_set_folder,
+            docs_reveal,
             set_recent_menu,
             docs_state,
             docs_save_state,

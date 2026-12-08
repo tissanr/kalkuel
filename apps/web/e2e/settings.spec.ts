@@ -40,6 +40,15 @@ test('changes on the settings page apply right away, survive a reload and show i
   await expect(page.locator('#settings [data-theme-id="nord"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('in the browser the Documents section says where documents are and has no folder controls', async ({ page }) => {
+  await openDoc(page, '1 + 1');
+  await page.keyboard.press('Control+,');
+  const section = page.locator('#settings section', { has: page.locator('h2', { hasText: 'Documents' }) });
+  await expect(section).toContainText('Documents are stored in this browser');
+  await expect(section.locator('button, input, select')).toHaveCount(0);
+  await expect(page.locator('#settings .st-path')).toHaveCount(0);
+});
+
 test('the Keyboard list shows every command with a shortcut', async ({ page }) => {
   await openDoc(page, '1 + 1');
   await page.keyboard.press('Control+,');
