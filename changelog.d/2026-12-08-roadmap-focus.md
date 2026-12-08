@@ -1,1 +1,1 @@
-- 2026-12-08 · docs · New roadmap: settings page, hideable toolbar (Always / Reveal / Off) and a command palette (F1–F3); Appearance roadmap archived
+- 2026-12-08 · docs · New roadmap: settings page, hideable toolbar (Always / Reveal / Off), command palette and a movable documents folder (F1–F4); Appearance roadmap archived
