@@ -1,1 +1,0 @@
-- 2026-12-08 · web · Selected text is visible again with Omarchy themes, also on the current line and in code blocks

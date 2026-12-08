@@ -4,8 +4,17 @@ What was built when and where, and which release shipped it. Newest first.
 Format: `- date built · area · what (#PR)`. Not yet released: the files in `changelog.d/`.
 How to add an entry: AGENTS.md.
 
-## v2026.12.07 · 2026-12-07
+## v2026.12.07 · 2026-12-08
 
+- 2026-12-08 · web · Settings page (⌘,) with Appearance, View and Keyboard; one command list behind toolbar, menu and shortcuts (#87)
+- 2026-12-08 · desktop · Settings… in the native menu (app menu on macOS, File elsewhere) (#87)
+- 2026-12-08 · web · Toolbar modes Always / Reveal / Off (settings page, View menu), ⌘⇧B shows the toolbar (#88)
+- 2026-12-08 · desktop · On macOS the traffic lights fade with the toolbar (`set_traffic_lights`) (#88)
+- 2026-12-08 · web · Command palette (⌘K / Ctrl+K) for commands, themes and open tabs, recently used first (#90)
+- 2026-12-08 · desktop · Settings page shows the documents folder; Change… moves the documents (and Themes) along safely, e.g. into Dropbox or iCloud Drive (#91)
+- 2026-12-08 · web · Selected text is visible again with Omarchy themes, also on the current line and in code blocks (#81)
+- 2026-12-08 · ci · desktop quit test no longer fails when the app quits during the WebDriver call (#89)
+- 2026-12-08 · docs · New roadmap: settings page, hideable toolbar (Always / Reveal / Off), command palette and a movable documents folder (F1–F4); Appearance roadmap archived (#82)
 - 2026-12-05 · web · All 24 Omarchy themes are built in, the mode follows the theme, and Omarchy colors.toml files can be imported as own themes (#79)
 - 2026-12-05 · desktop · On Omarchy Linux, "Omarchy (system)" follows the active Omarchy theme (#79)
 - 2026-12-04 · web · Five colour themes and an accent colour, in a new Appearance popover and the View menu (#71)
