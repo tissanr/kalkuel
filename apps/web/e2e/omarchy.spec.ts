@@ -52,6 +52,24 @@ test('Auto with Catppuccin follows the system scheme', async ({ page }) => {
   expect(await mode(page)).toBeUndefined();
 });
 
+test('selected text stays visible with an Omarchy theme, on the current line and in a code block', async ({ page }) => {
+  const doc = ['some text', '', '```calc', 'a = 2', '```'].join('\n');
+  await openDoc(page, doc, settings({ mode: 'dark', theme: 'omarchy-tokyo-night' }));
+  const alpha = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => {
+      const m = /rgba?\(([^)]*)\)/.exec(getComputedStyle(el).backgroundColor);
+      const parts = m ? m[1].split(/[\s,/]+/).filter(Boolean) : [];
+      return parts.length === 4 ? Number(parts[3]) : 1;
+    });
+  await page.locator('.cm-content > .cm-line').first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible();
+  // the selection is drawn behind the lines; their backgrounds must let it through
+  expect(await alpha('.cm-activeLine')).toBeLessThan(1);
+  expect(await alpha('.cm-md-codeblock')).toBeLessThan(1);
+});
+
 test('a theme and its mode survive a reload', async ({ page }) => {
   await openDoc(page, '1 + 1', settings({ mode: 'light' }));
   await pick(page, 'omarchy-gruvbox');

@@ -99,6 +99,8 @@ const mix = (a: string, b: string, share: number) => {
   const [x, y] = [toRgb(a), toRgb(b)];
   return toHex(x.map((v, i) => v + (y[i] - v) * share) as RGB);
 };
+/** `c` with the given opacity, for backgrounds that must let what lies behind them show through. */
+const veil = (c: string, alpha: number) => `rgb(${toRgb(c).join(' ')} / ${alpha})`;
 const lum = (h: string) => {
   const [r, g, b] = toRgb(h).map((v) => {
     const s = v / 255;
@@ -190,8 +192,10 @@ export function fromOmarchy(input: Record<string, string>, mode: 'light' | 'dark
     unit: c.blue ?? accent,
     variable: c.magenta ?? accent,
     keyword: c.cyan ?? accent,
-    'code-bg': mix(bg, fg, 0.06),
-    'active-line': mix(bg, fg, 0.04),
+    // Line backgrounds stay translucent: CodeMirror draws the selection behind the lines,
+    // so an opaque colour here would hide it on the current line and in code blocks.
+    'code-bg': veil(fg, 0.06),
+    'active-line': veil(fg, 0.04),
     selection: c.selection ?? mix(bg, accent, 0.25),
     'on-accent': ratio('#ffffff', accent) >= ratio('#000000', accent) ? '#ffffff' : '#000000',
   };
