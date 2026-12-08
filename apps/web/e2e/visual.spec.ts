@@ -162,6 +162,36 @@ for (const [name, mode, size] of SETTINGS_VIEWS) {
   });
 }
 
+// Toolbar modes (look at the images: the row keeps its height in reveal, is gone in off)
+test('toolbar-reveal-hidden', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'reveal' }));
+  await shot(page, 'toolbar-reveal-hidden');
+});
+
+test('toolbar-reveal-shown', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'reveal' }));
+  await page.mouse.move(500, 300);
+  await page.mouse.move(510, 310);
+  await expect(page.locator('.bar > .actions')).toBeVisible();
+  await page.waitForTimeout(300); // the fade
+  await page.mouse.move(520, 320);
+  await shot(page, 'toolbar-reveal-shown');
+});
+
+test('toolbar-off', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'off' }));
+  await shot(page, 'toolbar-off');
+});
+
+// Look at the image only: the macOS window still needs a look on a Mac.
+test('toolbar-off-desktop-mac', async ({ page }) => {
+  await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'off' }));
+  await page.evaluate(() => document.documentElement.classList.add('desktop-mac'));
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/toolbar-off-desktop-mac.png', animations: 'disabled', caret: 'hide' });
+  expect(await page.locator('.tabbar').evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('80px');
+});
+
 // Type
 const TYPES: Record<string, object> = {
   'type-serif': { font: 'serif' },

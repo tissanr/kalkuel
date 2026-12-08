@@ -113,9 +113,13 @@ In `calc` blocks → a subtle error icon with a tooltip.
 
 ---
 
+### 4.w Toolbar modes
+
+`toolbar` in `kalkuel:appearance` (`always` default, `reveal`, `off`; set on the settings page or in View → Toolbar). Only the toolbar is affected; tabs, status bar and minimap keep their own settings. **Reveal:** the toolbar row keeps its height, only its contents are hidden (opacity 0, not focusable) while you write; a mouse move fades them in (150 ms), they fade out 1.5 s after the last move or on typing, unless the pointer is over the toolbar, a control in it has focus, or a popover/menu is open. **Off:** no toolbar row. ⌘⇧B / Ctrl+⇧B (View → Show Toolbar) shows it until the next ⌘⇧B or 1.5 s after the pointer leaves it; in `always` it only says "Toolbar is always shown" in the status bar for 2 s. macOS app: the traffic lights follow the toolbar contents (`set_traffic_lights`); in `off` the tab bar moves the window and the lights show while the pointer is in the top 40 px.
+
 ### 4.x Settings page
 
-⌘,/Ctrl+, (and Settings… in the native menu) opens a panel over the whole window (browser and app); Escape, ⌘,/Ctrl+, again or × closes it. Sections: **Appearance** (the Appearance popover's controls, drawn by the same function), **View** (Live Preview, Results, Minimap), **Keyboard** (read-only list of all shortcuts). Changes apply right away and are stored like those from the toolbar. All toolbar buttons, menu items and shortcuts run the one command list in `apps/web/src/commands.ts`.
+⌘,/Ctrl+, (and Settings… in the native menu) opens a panel over the whole window (browser and app); Escape, ⌘,/Ctrl+, again or × closes it. Sections: **Appearance** (the Appearance popover's controls, drawn by the same function), **View** (Toolbar mode, Live Preview, Results, Minimap), **Keyboard** (read-only list of all shortcuts). Changes apply right away and are stored like those from the toolbar. All toolbar buttons, menu items and shortcuts run the one command list in `apps/web/src/commands.ts`.
 
 ## 5. Files & export
 
@@ -168,7 +172,7 @@ In `calc` blocks → a subtle error icon with a tooltip.
 - One window: starting the app again with a file (`kalkuel-desktop file.md`, `kalkuel open file.md`) or "Open with" / double-click on a `.md` file (file association; macOS `RunEvent::Opened`) shows that file in the running window, after the document on screen was saved.
 - **Files (see "5. Files & export"):** Rust owns the file system. The page reads and writes only through store commands (`docs_list`, `docs_create`, `docs_read`, `docs_write`, `docs_rename`, `docs_trash`, `docs_discard`, `docs_stat`, `docs_reopen`, `docs_state`, `docs_save_state`), and Rust accepts a path only if it is directly inside the documents folder or was opened by the user (dialog, launch argument, second start, "Open with"). Writes go to a temporary file in the same folder, which is then renamed over the document: a failed write never leaves a half-written file. `workspace.json` in the app data dir keeps names set by hand and the page's state (the document shown last).
 - Closing the window or Quit saves the document first, then the app exits. There is no "unsaved changes" dialog.
-- Native menu: File (New Tab, Close Tab, Reopen Closed Tab, Open…, Open Recent, Save, Save as…, Choose Documents Folder…, Settings… – on macOS in the app menu between About and Services), Edit (standard), View (Preview, Results, Minimap, Appearance…, Mode, Next Theme, Bigger, Smaller, Actual Size). The items do the same as the toolbar and the shortcuts.
+- Native menu: File (New Tab, Close Tab, Reopen Closed Tab, Open…, Open Recent, Save, Save as…, Choose Documents Folder…, Settings… – on macOS in the app menu between About and Services), Edit (standard), View (Preview, Results, Minimap, Toolbar ▸ Always/Reveal/Off, Show Toolbar, Appearance…, Mode, Next Theme, Bigger, Smaller, Actual Size). The items do the same as the toolbar and the shortcuts.
 - Quit with `⌘Q` (macOS: in the app menu "Kalkül", next to About, Hide, Hide Others, Show All) or `Ctrl+Q` (Linux/Windows: at the end of File). Quitting saves like closing the window.
 - Window title `name.md – Kalkül`.
 - macOS: no separate title bar; the traffic lights sit inside the toolbar, vertically centred, left of the logo; the tab bar is a separate row below the toolbar. The empty parts of the toolbar move the window. The browser version is unchanged.

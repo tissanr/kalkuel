@@ -16,12 +16,14 @@ export type Settings = {
   size: number;
   spacing: 'compact' | 'normal' | 'relaxed';
   minimap: boolean;
+  toolbar: Toolbar;
 };
+export type Toolbar = 'always' | 'reveal' | 'off';
 
 export const APPEARANCE_KEY = 'kalkuel:appearance';
 const OLD_THEME_KEY = 'kalkuel:theme';
 
-export const DEFAULTS: Settings = { mode: 'auto', theme: 'kalkuel', accent: null, font: 'sans', size: 16, spacing: 'normal', minimap: true };
+export const DEFAULTS: Settings = { mode: 'auto', theme: 'kalkuel', accent: null, font: 'sans', size: 16, spacing: 'normal', minimap: true, toolbar: 'always' };
 
 /** `kalkuel` = the values in style.css (no overrides). */
 export const THEMES: Record<string, ColourTheme> = {
@@ -400,6 +402,7 @@ export function loadSettings(): Settings {
       if (typeof o.size === 'number' && o.size >= 12 && o.size <= 24) s.size = Math.round(o.size);
       if (o.spacing === 'compact' || o.spacing === 'normal' || o.spacing === 'relaxed') s.spacing = o.spacing;
       if (typeof o.minimap === 'boolean') s.minimap = o.minimap;
+      if (o.toolbar === 'always' || o.toolbar === 'reveal' || o.toolbar === 'off') s.toolbar = o.toolbar;
     } catch {
       /* broken → defaults */
     }
@@ -471,6 +474,7 @@ export function apply(s: Settings) {
     vars['result-bg'] = 'color-mix(in oklab, var(--accent) 14%, var(--bg))';
   }
   document.body.classList.toggle('hide-minimap', !s.minimap);
+  document.body.dataset.toolbar = s.toolbar;
   const tg = document.getElementById('tg-minimap') as HTMLInputElement | null;
   if (tg) tg.checked = s.minimap;
   root.style.setProperty('--editor-font', FONTS[s.font].css);

@@ -16,6 +16,7 @@ import { store as docs, type Doc, type WorkspaceState } from './store';
 import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom } from './appearance';
 import { run, setHandlers } from './commands';
 import { toggleSettings } from './settings';
+import { initToolbar, showToolbar } from './toolbar';
 import { minimap } from './minimap';
 import sample from './sample.md?raw';
 
@@ -498,6 +499,10 @@ setHandlers({
   preview: { run: () => setPreview(!previewOn), checked: () => previewOn },
   results: { run: () => setResults(!resultsOn), checked: () => resultsOn },
   minimap: { run: () => updateAppearance({ minimap: !appearance().minimap }), checked: () => appearance().minimap },
+  toolbar_always: { run: () => updateAppearance({ toolbar: 'always' }), checked: () => appearance().toolbar === 'always' },
+  toolbar_reveal: { run: () => updateAppearance({ toolbar: 'reveal' }), checked: () => appearance().toolbar === 'reveal' },
+  toolbar_off: { run: () => updateAppearance({ toolbar: 'off' }), checked: () => appearance().toolbar === 'off' },
+  show_toolbar: { run: showToolbar },
   appearance: { run: () => togglePopover(true) },
   settings: { run: () => toggleSettings() },
   mode_auto: { run: () => setMode('auto') },
@@ -531,6 +536,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '-' || k === '_') go('zoom_out');
   else if (k === '0') go('zoom_reset');
   else if (k === ',') go('settings');
+  else if (k === 'b' && e.shiftKey) go('show_toolbar');
   else if (k === 's') go(e.shiftKey ? 'save_as' : 'save');
   else if (k === 'o') go('open');
   else if (k === 't') go(e.shiftKey ? 'reopen_tab' : 'new');
@@ -550,10 +556,11 @@ window.addEventListener('focus', () => queue('Could not reload the file', checkD
 
 applyResults();
 initAppearance();
+initToolbar();
 // Desktop on macOS: the traffic lights sit inside the toolbar (see style.css)
 if (inTauri && /Mac/.test(navigator.platform)) {
   document.documentElement.classList.add('desktop-mac');
-  document.querySelectorAll('.bar, .brand, .file, .actions').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
+  document.querySelectorAll('.bar, .brand, .file, .actions, .tabbar').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
 }
 onMenuCommand((id) => {
   if (id.startsWith('recent:')) {

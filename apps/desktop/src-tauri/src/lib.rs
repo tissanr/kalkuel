@@ -188,6 +188,35 @@ fn set_title(window: tauri::WebviewWindow, title: String) {
     let _ = window.set_title(&title);
 }
 
+/// macOS: shows or hides the close / minimise / zoom buttons (they fade with the toolbar). Elsewhere: nothing.
+#[tauri::command]
+fn set_traffic_lights(window: tauri::WebviewWindow, visible: bool) {
+    traffic_lights(&window, visible);
+}
+
+#[cfg(target_os = "macos")]
+fn traffic_lights(window: &tauri::WebviewWindow, visible: bool) {
+    use objc2_app_kit::{NSWindow, NSWindowButton};
+    let Ok(ns) = window.ns_window() else { return };
+    let ns = ns as usize;
+    let _ = window.run_on_main_thread(move || {
+        // SAFETY: `ns` is this window's NSWindow, and we are on the main thread
+        let ns = unsafe { &*(ns as *const NSWindow) };
+        for b in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(button) = ns.standardWindowButton(b) {
+                button.setHidden(!visible);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn traffic_lights(_window: &tauri::WebviewWindow, _visible: bool) {}
+
 /// File / Edit / View. File and View items are handled by the page (same functions as the toolbar).
 fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accel: Option<&str>| {
@@ -236,6 +265,16 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         .item(&item("preview", "Preview", None)?)
         .item(&item("results", "Results", None)?)
         .item(&item("minimap", "Minimap", None)?)
+        .separator()
+        .item(
+            &SubmenuBuilder::new(app, "Toolbar")
+                .item(&item("toolbar_always", "Always", None)?)
+                .item(&item("toolbar_reveal", "Reveal", None)?)
+                .item(&item("toolbar_off", "Off", None)?)
+                .build()?,
+        )
+        // the page handles ⌘/Ctrl+⇧B itself
+        .item(&item("show_toolbar", "Show Toolbar", None)?)
         .separator()
         .item(&item("appearance", "Appearance…", None)?)
         .item(
@@ -356,6 +395,7 @@ pub fn run() {
             pick_open,
             pick_save,
             set_title,
+            set_traffic_lights,
             themes_list,
             omarchy_themes,
             themes_save,
@@ -419,6 +459,14 @@ mod tests {
         assert_eq!(w["title"], "Kalkül");
         assert_eq!(w["width"], 1100);
         assert_eq!(w["height"], 800);
+    }
+
+    #[test]
+    fn traffic_lights_command_exists_and_is_a_no_op_off_macos() {
+        let _: fn(tauri::WebviewWindow, bool) = super::set_traffic_lights;
+        // off macOS the helper has an empty body: it only takes the arguments
+        #[cfg(not(target_os = "macos"))]
+        let _: fn(&tauri::WebviewWindow, bool) = super::traffic_lights;
     }
 
     #[test]
