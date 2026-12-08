@@ -37,6 +37,10 @@ npm run build      # production build to apps/web/dist
 - `apps/cli` – the `kalkuel` command (see below)
 - `apps/desktop` – the desktop app: Tauri 2 around the `apps/web` build (see below)
 
+## Command palette
+
+`⌘K` / `Ctrl+K` opens a search field for every command, every theme ("Theme: …") and every open tab ("Go to: …"). ↑/↓ and Enter pick, Escape closes; recently used commands come first.
+
 ## Settings
 
 `⌘,` / `Ctrl+,` (or Settings… in the menu) opens a settings page over the whole window; Escape, `⌘,` again or × closes it. Appearance has the same controls as the Appearance popover, View has the Live Preview, Results and Minimap switches, Keyboard lists all shortcuts. Changes apply right away.
