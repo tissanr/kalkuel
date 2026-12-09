@@ -181,21 +181,33 @@ fn themes_list(docs: State<Docs>) -> Result<Vec<ThemeFile>, String> {
 }
 
 /// The Omarchy themes of this system and the active one (nothing off Linux or without Omarchy).
-/// `KALKUEL_OMARCHY_DIR` replaces `~/.config/omarchy`, `KALKUEL_OMARCHY_SHARE` `/usr/share/omarchy`.
+/// `KALKUEL_OMARCHY_DIR` replaces `~/.config/omarchy`, `KALKUEL_OMARCHY_STATE`
+/// `~/.local/state/omarchy`, `KALKUEL_OMARCHY_SHARE` `/usr/share/omarchy`.
 #[tauri::command]
 fn omarchy_themes() -> omarchy::Omarchy {
     if !cfg!(target_os = "linux") {
         return omarchy::Omarchy::default();
     }
-    let config = std::env::var_os("KALKUEL_OMARCHY_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/omarchy")));
-    let share = std::env::var_os("KALKUEL_OMARCHY_SHARE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/usr/share/omarchy"));
-    match config {
-        Some(c) => omarchy::read(&c, &share),
-        None => omarchy::Omarchy::default(),
+    omarchy::Paths::from_env()
+        .map(|p| omarchy::read(&p))
+        .unwrap_or_default()
+}
+
+/// Linux with Omarchy: the page reads the active theme again as soon as Omarchy switches it.
+#[cfg(target_os = "linux")]
+fn watch_omarchy(app: &AppHandle) {
+    let Some(paths) = omarchy::Paths::from_env().filter(|p| p.config.is_dir()) else {
+        return;
+    };
+    let app = app.clone();
+    let result = omarchy::watch(&paths.current(), move || {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.eval("window.__kalkuelOmarchy && window.__kalkuelOmarchy()");
+        }
+    });
+    // without the watcher the page still checks on focus and every 10 s
+    if let Err(e) = result {
+        eprintln!("Kalkül: not watching the Omarchy theme: {e}");
     }
 }
 
@@ -462,6 +474,8 @@ pub fn run() {
             let state_file = handle.path().app_data_dir()?.join("workspace.json");
             let forced = std::env::var_os("KALKUEL_DOCS_DIR").is_some_and(|d| !d.is_empty());
             app.manage(Docs::open(&docs_folder(handle), state_file, forced)?);
+            #[cfg(target_os = "linux")]
+            watch_omarchy(handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

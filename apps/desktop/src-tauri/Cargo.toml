@@ -22,3 +22,6 @@ trash = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSButton", "NSControl", "NSView", "NSResponder"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify = { version = "8", default-features = false }
