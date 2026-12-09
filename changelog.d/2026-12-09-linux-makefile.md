@@ -1,0 +1,1 @@
+- 2026-12-09 · desktop · `make && sudo make install` builds and installs the CLI and desktop app on Linux; `make appimage` builds an AppImage

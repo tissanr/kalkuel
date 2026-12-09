@@ -12,7 +12,10 @@
     />
     <script>
       try {
-        const t = localStorage.getItem('kalkuel:theme');
+        let t = localStorage.getItem('kalkuel:theme');
+        try {
+          t = JSON.parse(localStorage.getItem('kalkuel:appearance')).mode;
+        } catch {}
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
       } catch {}
     </script>
@@ -26,7 +29,6 @@
       <div class="file">
         <svg class="file-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.75h5.25L12.5 5v9.25H4z" /><path d="M9 1.75V5.25h3.5" /></svg>
         <span id="filename">Untitled.md</span>
-        <span id="dirty" class="dirty" title="Unsaved changes" hidden></span>
       </div>
       <nav class="actions">
         <div class="group" role="group" aria-label="File">
@@ -36,7 +38,10 @@
           <button id="btn-open" type="button" title="Open (⌘O)">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 12.75V3.25h4l1.5 1.75h5.5v2" /><path d="M1.75 12.75 3.5 7.25h11l-1.75 5.5z" /></svg><span>Open</span>
           </button>
-          <button id="btn-save" type="button" title="Save (⌘S, ⌘⇧S = Save as)">
+          <button id="btn-recent" type="button" class="narrow" title="Open Recent" aria-label="Open Recent" aria-haspopup="menu">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
+          </button>
+          <button id="btn-save" type="button" title="Save now – documents also save themselves (⌘S, ⌘⇧S = Save as)">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.75 6.75 8 10l3.25-3.25" /><path d="M2.5 11v2.5h11V11" /></svg><span>Save</span>
           </button>
         </div>
@@ -46,11 +51,26 @@
         <span class="sep"></span>
         <label class="toggle" title="Hide Markdown syntax outside the cursor line"><input type="checkbox" id="tg-preview" role="switch" /><span><span class="opt">Live </span>Preview</span></label>
         <label class="toggle" title="Show the result column"><input type="checkbox" id="tg-results" role="switch" /><span>Results</span></label>
+        <label class="toggle" title="Show the minimap"><input type="checkbox" id="tg-minimap" role="switch" /><span>Minimap</span></label>
       </nav>
       <button id="btn-theme" type="button" class="theme">Auto</button>
+      <button id="btn-menu" type="button" class="theme" title="Menu" aria-label="Menu" aria-haspopup="menu">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 4.25h10.5M2.75 8h10.5M2.75 11.75h10.5" /></svg>
+      </button>
     </header>
+    <div class="tabbar">
+      <div id="tabs" role="tablist" aria-label="Open documents"></div>
+      <button id="tab-new" type="button" title="New tab (⌘T)" aria-label="New tab">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
+      </button>
+      <button id="tab-menu" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 4.25h10.5M2.75 8h10.5M2.75 11.75h10.5" /></svg>
+      </button>
+    </div>
+    <div id="notice" role="status" hidden></div>
     <main id="editor"></main>
     <footer class="status">
+      <span id="status-msg" hidden></span>
       <span class="rates"><span class="dot" aria-hidden="true"></span><span id="status-rates">Loading exchange rates …</span></span>
       <span class="hint"
         >Click a result to copy <kbd>⌘⇧C</kbd> copies the line’s result <code>```calc</code> calculation blocks <code>`= expr`</code> inline</span

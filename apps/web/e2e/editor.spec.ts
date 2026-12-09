@@ -25,11 +25,10 @@ test('inline expressions show a badge', async ({ page }) => {
   await expect(page.locator('.cm-calc-inline')).toHaveText('10');
 });
 
-test('theme toggle switches and persists', async ({ page }) => {
+test('mode switches via the Appearance popover and persists', async ({ page }) => {
   await openDoc(page, '1 + 1');
-  const btn = page.locator('#btn-theme');
-  await btn.click();
-  await btn.click();
+  await page.locator('#btn-theme').click();
+  await page.locator('[data-mode="dark"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

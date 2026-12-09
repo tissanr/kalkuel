@@ -4,6 +4,38 @@ What was built when and where, and which release shipped it. Newest first.
 Format: `- date built · area · what (#PR)`. Not yet released: the files in `changelog.d/`.
 How to add an entry: AGENTS.md.
 
+## v2026.12.07 · 2026-12-08
+
+- 2026-12-08 · web · Settings page (⌘,) with Appearance, View and Keyboard; one command list behind toolbar, menu and shortcuts (#87)
+- 2026-12-08 · desktop · Settings… in the native menu (app menu on macOS, File elsewhere) (#87)
+- 2026-12-08 · web · Toolbar modes Always / Reveal / Off (settings page, View menu), ⌘⇧B shows the toolbar (#88)
+- 2026-12-08 · desktop · On macOS the traffic lights fade with the toolbar (`set_traffic_lights`) (#88)
+- 2026-12-08 · web · Command palette (⌘K / Ctrl+K) for commands, themes and open tabs, recently used first (#90)
+- 2026-12-08 · desktop · Settings page shows the documents folder; Change… moves the documents (and Themes) along safely, e.g. into Dropbox or iCloud Drive (#91)
+- 2026-12-08 · web · Selected text is visible again with Omarchy themes, also on the current line and in code blocks (#81)
+- 2026-12-08 · ci · desktop quit test no longer fails when the app quits during the WebDriver call (#89)
+- 2026-12-08 · docs · New roadmap: settings page, hideable toolbar (Always / Reveal / Off), command palette and a movable documents folder (F1–F4); Appearance roadmap archived (#82)
+- 2026-12-05 · web · All 24 Omarchy themes are built in, the mode follows the theme, and Omarchy colors.toml files can be imported as own themes (#79)
+- 2026-12-05 · desktop · On Omarchy Linux, "Omarchy (system)" follows the active Omarchy theme (#79)
+- 2026-12-04 · web · Five colour themes and an accent colour, in a new Appearance popover and the View menu (#71)
+- 2026-12-04 · web · Editor font, size (12–24 px) and line spacing in the Appearance popover, with ⌘/Ctrl +, − and 0 and View menu Bigger/Smaller/Actual Size (#72)
+- 2026-12-04 · web · Own colour themes from JSON files: Themes folder on the desktop (Show Themes Folder, Save Current as Theme…), import in the browser; invalid files are skipped with a notice (#73)
+- 2026-12-04 · web · Minimap at the right edge of the editor (toolbar toggle and View menu, on by default) (#76)
+- 2026-12-04 · docs · README: `brew trust --tap tissanr/tap` before the first install (Homebrew 7) (#57)
+- 2026-12-04 · web · Omarchy theme data (24 themes, MIT) and the script that fetches it from a pinned commit, for roadmap step A5 (#77)
+- 2026-12-04 · web · The Appearance popover stays inside the window when the toolbar wraps or the window is short (it scrolls) (#78)
+- 2026-12-04 · desktop · ⌘Q / Ctrl+Q quits the app (it saves first); macOS gets the usual app menu with About, Hide and Quit (#65)
+- 2026-12-04 · docs · New roadmap: colour themes, accent colour, type settings, own themes and a minimap (A1–A4); Workspace roadmap archived (#66)
+- 2026-12-04 · docs · Roadmap step A5: Omarchy colour themes built in, colors.toml import, follow the Omarchy system theme on Linux (#74)
+- 2026-12-04 · docs · New roadmap: Workspace (documents in a folder, tabs, autosave; steps W1–W3); the finished CLI/desktop roadmap moved to docs/roadmaps/ (#58)
+- 2026-12-04 · desktop · Documents are `.md` files in `~/Documents/Kalkül`, named after their first heading; files opened from elsewhere are saved at their own place (#62)
+- 2026-12-04 · web · Documents are kept in IndexedDB and save themselves; New and Example create new documents, the old text stays; the unsaved-changes dialog is gone (#62)
+- 2026-12-04 · web · The document from earlier versions (localStorage) is moved into the new store (#62)
+- 2026-12-04 · web · A tab bar under the toolbar: several documents open at once, each with its own undo history; new, close, switch and reopen with buttons and shortcuts; tabs come back after a restart (#63)
+- 2026-12-04 · desktop · File menu: New Tab, Close Tab, Reopen Closed Tab (#63)
+- 2026-12-04 · web · Files from elsewhere open as tabs and keep their place; Open Recent; rename a tab by double-click; Move to Trash in the tab menu; Chrome/Edge save opened files in place, other browsers import them with a notice (#64)
+- 2026-12-04 · desktop · Files changed on disk are reloaded, or kept side by side as `<name> (Kalkül).md` if both changed; File menu: Open Recent, Choose Documents Folder…; Move to Trash uses the system trash (#64)
+
 ## v2026.12.04.2 · 2026-12-04
 
 - 2026-12-04 · ci · Releases attach the macOS app and the CLI and update the Homebrew tap (`brew install --cask tissanr/tap/kalkuel`, `brew install tissanr/tap/kalkuel`); app and CLI carry the release version (#54)
