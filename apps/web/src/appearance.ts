@@ -344,8 +344,11 @@ async function loadSystem() {
   if (p && !('error' in p)) next = singleMode('Omarchy (system)', p.colors, o.active!.mode === 'light' ? 'light' : 'dark');
   if (JSON.stringify(next) !== JSON.stringify(system)) {
     system = next;
+    // on Omarchy, Omarchy (system) is the default theme; it is stored with the next change
+    if (system && !themeChosen) settings = { ...settings, theme: SYSTEM_ID };
     reconcile();
   }
+  if (system) themeChosen = true;
 }
 
 /** Desktop: the files in `<documents folder>/Themes`. Browser: the imported themes in IndexedDB. */
@@ -388,12 +391,20 @@ function read(key: string): string | null {
   }
 }
 
+/**
+ * Whether the stored settings name a colour theme. Without one, the desktop on Omarchy starts with
+ * Omarchy (system) instead of the default theme (see `loadSystem`).
+ */
+let themeChosen = false;
+
 export function loadSettings(): Settings {
   const s: Settings = { ...DEFAULTS };
   const raw = read(APPEARANCE_KEY);
+  themeChosen = false;
   if (raw !== null) {
     try {
       const o = JSON.parse(raw) as Partial<Settings>;
+      themeChosen = typeof o.theme === 'string';
       if (o.mode === 'auto' || o.mode === 'light' || o.mode === 'dark') s.mode = o.mode;
       // an own theme's file is read later; an id that is not there then falls back to the default
       if (typeof o.theme === 'string' && o.theme.length <= 200) s.theme = o.theme;
@@ -503,6 +514,7 @@ function renderButton() {
 }
 
 export function update(patch: Partial<Settings>) {
+  if ('theme' in patch) themeChosen = true;
   settings = { ...settings, ...patch };
   save(settings);
   apply(settings);
@@ -776,6 +788,8 @@ export function initAppearance() {
     // a theme file edited in another app, or a changed Omarchy theme, shows up when the window comes back
     window.addEventListener('focus', () => void Promise.all([refreshSystem(), loadOwn().catch(fail)]));
     setInterval(() => document.visibilityState === 'visible' && void refreshSystem(), 10_000);
+    // Linux: Rust watches Omarchy's active theme and calls this right after a switch
+    (window as unknown as { __kalkuelOmarchy: () => void }).__kalkuelOmarchy = () => void refreshSystem();
   }
   document.getElementById('btn-theme')!.addEventListener('click', () => togglePopover());
 }

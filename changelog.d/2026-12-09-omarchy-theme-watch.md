@@ -1,0 +1,1 @@
+- 2026-12-09 · desktop · On Omarchy, Kalkül follows a theme switch instantly (file watcher), finds the active theme in ~/.local/state/omarchy, and uses Omarchy (system) as the default theme

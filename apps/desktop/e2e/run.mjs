@@ -192,6 +192,32 @@ const tests = {
     writeFileSync(join(config, 'current/theme.name'), 'two\n');
     await b.waitUntil(async () => (await bg()) === 'rgb(32, 16, 16)', { timeout: 15000, timeoutMsg: `two not followed: ${await bg()}` });
   },
+  async 'on Omarchy, Omarchy (system) is the default theme and a theme switch shows at once'(b, _file, env) {
+    const [config, share, state] = [env.KALKUEL_OMARCHY_DIR, env.KALKUEL_OMARCHY_SHARE, env.KALKUEL_OMARCHY_STATE];
+    const theme = (id, bg) => {
+      mkdirSync(join(share, 'themes', id), { recursive: true });
+      writeFileSync(join(share, 'themes', id, 'colors.toml'), `background = "${bg}"\nforeground = "#d0d0d0"\n`);
+    };
+    theme('one', '#101820');
+    theme('two', '#201010');
+    mkdirSync(config, { recursive: true });
+    mkdirSync(join(state, 'current'), { recursive: true }); // where Omarchy keeps the active theme now
+    writeFileSync(join(state, 'current/theme.name'), 'one\n');
+    // start again, now with Omarchy present (the watcher starts with the app)
+    await b.deleteSession();
+    stopApps();
+    const b2 = await session();
+    try {
+      await ready(b2);
+      const bg = () => b2.execute(() => getComputedStyle(document.body).backgroundColor);
+      await b2.waitUntil(async () => (await bg()) === 'rgb(16, 24, 32)', { timeoutMsg: `not the Omarchy theme by default: ${await bg()}` });
+      // a switch (as omarchy-theme-set writes it): shown without focus and long before the 10 s check
+      writeFileSync(join(state, 'current/theme.name'), 'two\n');
+      await b2.waitUntil(async () => (await bg()) === 'rgb(32, 16, 16)', { timeout: 3000, timeoutMsg: `switch not shown at once: ${await bg()}` });
+    } finally {
+      await b2.deleteSession().catch(() => {});
+    }
+  },
   async 'New creates a second file'(b, _file, _env, docs) {
     await type(b, '# One');
     await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
@@ -449,6 +475,7 @@ async function run(name, fn, file, extra = {}) {
     // a fake Omarchy: never the real one of the machine that runs the tests
     KALKUEL_OMARCHY_DIR: join(data, 'omarchy'),
     KALKUEL_OMARCHY_SHARE: join(data, 'omarchy-share'),
+    KALKUEL_OMARCHY_STATE: join(data, 'omarchy-state'),
     ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.replace('$DATA', data)])),
   };
   const driver = spawn('tauri-driver', [], { stdio: 'inherit', env });
