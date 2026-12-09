@@ -102,3 +102,23 @@ test('the mode is set on the settings page and survives a reload; tabs, status b
   await expect(page.locator('#minimap')).toBeHidden();
   await expect(page.locator('.tabbar')).toBeVisible();
 });
+
+// WebKit (the Linux app) sends mousemove when the page scrolls or changes under a still pointer,
+// and Hyprland when it hides the cursor while you type: those must not bring the toolbar back.
+test('reveal: a mousemove without a real move does not show it', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  const shown = () => page.evaluate(() => document.body.classList.contains('tb-shown'));
+  await page.mouse.click(610, 410); // into the editor; the pointer stays here
+  await page.keyboard.press('End');
+  await page.keyboard.type(' + 2');
+  await expect.poll(shown).toBe(false);
+  // what WebKit sends after typing: the pointer's unchanged position again
+  await page.evaluate(() => {
+    for (let i = 0; i < 3; i++) document.dispatchEvent(new MouseEvent('mousemove', { clientX: 610, clientY: 410, bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  expect(await shown()).toBe(false);
+  // a real move still shows it
+  await page.mouse.move(620, 420);
+  await expect.poll(shown).toBe(true);
+});
