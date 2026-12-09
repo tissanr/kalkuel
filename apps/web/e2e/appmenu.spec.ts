@@ -106,3 +106,39 @@ test('desktop on Linux: Quit and Ctrl+Q save and end the app; no native menu is 
   await expect.poll(() => calls(page)).toContain('exit_app');
   expect(await calls(page)).not.toContain('set_recent_menu');
 });
+
+const OFF = { 'kalkuel:appearance': JSON.stringify({ mode: 'light', toolbar: 'off' }) };
+
+test('toolbar off, browser: no ☰ in the tab bar', async ({ page }) => {
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('#tab-menu')).toBeHidden();
+});
+
+test('toolbar off, desktop on macOS: no ☰ in the tab bar', async ({ page }) => {
+  await fakeDesktop(page, 'MacIntel');
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('#tab-menu')).toBeHidden();
+});
+
+test('toolbar off, desktop on Linux: ☰ stays reachable at the right end of the tab bar', async ({ page }) => {
+  await fakeDesktop(page, 'Linux x86_64');
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('.bar')).toBeHidden();
+  const tabMenu = page.locator('#tab-menu');
+  await expect(tabMenu).toBeVisible();
+  const box = (await tabMenu.boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(1100 - 50); // at the right edge
+  expect(box.y).toBeLessThan(10); // the tab bar is at the top
+  await tabMenu.click();
+  await expect(page.getByRole('menuitem', { name: /^Quit/ })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/appmenu-toolbar-off.png', clip: { x: 600, y: 0, width: 500, height: 420 }, animations: 'disabled', caret: 'hide' });
+  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
+  await expect(page.locator('#settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // ⌘⇧B / Ctrl+⇧B brings the toolbar with its own ☰: then only that one is shown
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(menuButton(page)).toBeVisible();
+  await expect(tabMenu).toBeHidden();
+});

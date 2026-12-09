@@ -412,7 +412,8 @@ svg {
   height: 12px;
 }
 .tab-close,
-#tab-new {
+#tab-new,
+#tab-menu {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -435,18 +436,30 @@ svg {
   opacity: 1;
 }
 .tab-close:hover,
-#tab-new:hover {
+#tab-new:hover,
+#tab-menu:hover {
   color: var(--text);
   background: var(--border);
 }
-#tab-new {
+#tab-new,
+#tab-menu {
   width: 26px;
   height: 26px;
   margin: 4px 8px;
 }
-#tab-new svg {
+#tab-new svg,
+#tab-menu svg {
   width: 15px;
   height: 15px;
+}
+/* ☰ at the right end of the tab bar: only on the desktop without a native menu bar, while the
+   toolbar (with its own ☰) is off and not shown */
+#tab-menu {
+  display: none;
+}
+.desktop-menu body[data-toolbar='off']:not(.tb-shown) #tab-menu {
+  display: inline-flex;
+  margin-left: auto;
 }
 
 .tab-rename {

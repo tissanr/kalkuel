@@ -668,7 +668,8 @@ if (inTauri && /Mac/.test(navigator.platform)) {
 // Desktop elsewhere: the ☰ menu instead of a native menu bar
 if (appMenu) {
   document.documentElement.classList.add('desktop-menu');
-  $('btn-menu').addEventListener('click', (e) => showAppMenu(e.currentTarget as HTMLElement));
+  // in the toolbar, and in the tab bar while the toolbar is off
+  for (const id of ['btn-menu', 'tab-menu']) $(id).addEventListener('click', (e) => showAppMenu(e.currentTarget as HTMLElement));
 }
 onMenuCommand((id) => {
   if (id.startsWith('recent:')) {

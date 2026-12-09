@@ -1,0 +1,1 @@
+- 2026-12-09 · desktop · On Linux the ☰ menu stays reachable at the right end of the tab bar when the toolbar is off
