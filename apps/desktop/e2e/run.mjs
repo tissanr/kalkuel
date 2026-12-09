@@ -120,6 +120,14 @@ const tests = {
       timeoutMsg: 'the app is still running after Ctrl+Q',
     });
   },
+  async 'on Linux the toolbar has the ☰ menu (no native menu bar)'(b) {
+    await ready(b);
+    await (await b.$('#btn-menu')).click();
+    const labels = await b.execute(() => [...document.querySelectorAll('.menu [role=menuitem]')].map((e) => e.firstChild.textContent));
+    assert.deepEqual(labels.slice(0, 2), ['New Tab', 'Open…']);
+    assert.equal(labels.at(-1), 'Quit');
+    await b.keys(['Escape']);
+  },
   async 'theme toggle works'(b) {
     const seen = new Set();
     for (const mode of ['light', 'dark']) {

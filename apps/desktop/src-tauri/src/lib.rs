@@ -5,6 +5,7 @@ mod omarchy;
 
 use docs::{Doc, Docs, Moved, ThemeFile, Written};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
@@ -210,11 +211,17 @@ fn themes_reveal(docs: State<Docs>) -> Result<(), String> {
     reveal(&docs.themes_reveal()?)
 }
 
-/// The page tells the names of the recent documents: File → Open Recent shows them.
+/// The page tells the names of the recent documents: File → Open Recent shows them (macOS; elsewhere
+/// there is no native menu, the page's ☰ menu lists them itself).
 #[tauri::command]
 fn set_recent_menu(app: AppHandle, names: Vec<String>) -> Result<(), String> {
-    let menu = build_menu(&app, &names).map_err(|e| e.to_string())?;
-    app.set_menu(menu).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        let menu = build_menu(&app, &names).map_err(|e| e.to_string())?;
+        app.set_menu(menu).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, names);
     Ok(())
 }
 
@@ -307,7 +314,9 @@ fn traffic_lights(window: &tauri::WebviewWindow, visible: bool) {
 #[cfg(not(target_os = "macos"))]
 fn traffic_lights(_window: &tauri::WebviewWindow, _visible: bool) {}
 
-/// File / Edit / View. File and View items are handled by the page (same functions as the toolbar).
+/// macOS: Kalkül / File / Edit / View. File and View items are handled by the page (same functions as
+/// the toolbar). Linux and Windows have no native menu bar: the page shows a ☰ menu in the toolbar.
+#[cfg(target_os = "macos")]
 fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accel: Option<&str>| {
         let mut b = MenuItemBuilder::with_id(id, text);
@@ -323,7 +332,7 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
     }
     let open_recent = open_recent.build()?;
     open_recent.set_enabled(!recent.is_empty())?;
-    // The page handles ⌘/Ctrl+, itself. macOS: in the app menu; elsewhere: in File.
+    // The page handles ⌘, itself.
     let settings = item("settings", "Settings…", None)?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item("new", "New Tab", None)?)
@@ -336,11 +345,8 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         .item(&item("save_as", "Save as…", None)?)
         .separator()
         .item(&item("choose_folder", "Choose Documents Folder…", None)?);
-    // ⌘Q / Ctrl+Q goes through the page like closing the window (it saves first, then exits).
-    // On macOS it sits in the app menu (Kalkül), with About, Hide etc.; elsewhere at the end of File.
-    let quit = item("quit", QUIT_LABEL, Some(QUIT_ACCELERATOR))?;
-    #[cfg(not(target_os = "macos"))]
-    let file = file.item(&settings).separator().item(&quit);
+    // ⌘Q goes through the page like closing the window (it saves first, then exits).
+    let quit = item("quit", "Quit Kalkül", Some("CmdOrCtrl+Q"))?;
     let file = file.build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo()
@@ -382,34 +388,23 @@ fn build_menu(app: &AppHandle, recent: &[String]) -> tauri::Result<Menu<tauri::W
         .item(&item("zoom_out", "Smaller", None)?)
         .item(&item("zoom_reset", "Actual Size", None)?)
         .build()?;
-    #[cfg(target_os = "macos")]
-    {
-        let app_menu = SubmenuBuilder::new(app, "Kalkül")
-            .about(None)
-            .separator()
-            .item(&settings)
-            .separator()
-            .services()
-            .separator()
-            .hide()
-            .hide_others()
-            .show_all()
-            .separator()
-            .item(&quit)
-            .build()?;
-        MenuBuilder::new(app)
-            .items(&[&app_menu, &file, &edit, &view])
-            .build()
-    }
-    #[cfg(not(target_os = "macos"))]
-    MenuBuilder::new(app).items(&[&file, &edit, &view]).build()
+    let app_menu = SubmenuBuilder::new(app, "Kalkül")
+        .about(None)
+        .separator()
+        .item(&settings)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit)
+        .build()?;
+    MenuBuilder::new(app)
+        .items(&[&app_menu, &file, &edit, &view])
+        .build()
 }
-
-const QUIT_ACCELERATOR: &str = "CmdOrCtrl+Q";
-#[cfg(target_os = "macos")]
-const QUIT_LABEL: &str = "Quit Kalkül";
-#[cfg(not(target_os = "macos"))]
-const QUIT_LABEL: &str = "Quit";
 
 #[tauri::command]
 fn exit_app(app: AppHandle) {
@@ -452,7 +447,7 @@ fn docs_folder(app: &AppHandle) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // must be the first plugin: a second start hands its file to the running window and exits
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(path) = file_arg(&args, &cwd) {
@@ -498,7 +493,10 @@ pub fn run() {
             themes_save,
             themes_reveal,
             exit_app
-        ])
+        ]);
+    // Only macOS gets a native menu; Linux and Windows use the page's ☰ menu (and Ctrl+Q in the page).
+    #[cfg(target_os = "macos")]
+    let builder = builder
         .menu(|app| build_menu(app, &[]))
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
@@ -511,7 +509,8 @@ pub fn run() {
                 };
                 let _ = w.eval(js);
             }
-        })
+        });
+    builder
         .on_window_event(|window, event| {
             // the page saves the document and then calls `exit_app`
             if let WindowEvent::CloseRequested { api, .. } = event {

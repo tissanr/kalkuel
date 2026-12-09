@@ -298,6 +298,13 @@ svg {
 .theme .label {
   display: none;
 }
+/* ☰ menu: only in the desktop app on Linux/Windows (html.desktop-menu), where there is no native menu bar */
+.bar #btn-menu {
+  display: none;
+}
+.desktop-menu .bar #btn-menu {
+  display: inline-flex;
+}
 
 .sep {
   width: 1px;
@@ -486,6 +493,17 @@ svg {
 }
 .menu button:hover {
   background: var(--hover);
+}
+.menu button kbd {
+  float: right;
+  margin-left: 24px;
+  color: var(--muted);
+  font: inherit;
+}
+.menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 .menu .empty {
   padding: 6px 10px;

@@ -14,7 +14,7 @@ import { loadRates } from './rates';
 import { inTauri, invoke, isAbort, launchFile, onCloseRequest, onMenuCommand, onOpenRequest, openFile, saveFileAs } from './files';
 import { store as docs, type Doc, type WorkspaceState } from './store';
 import { current as appearance, initAppearance, nextTheme, update as updateAppearance, setMode, togglePopover, zoom } from './appearance';
-import { run, setHandlers } from './commands';
+import { run, setHandlers, shortcutLabel } from './commands';
 import { showFolder, toggleSettings } from './settings';
 import { initPalette, togglePalette } from './palette';
 import { initToolbar, showToolbar } from './toolbar';
@@ -169,24 +169,33 @@ function notice(text: string) {
   noticeTimer = window.setTimeout(() => (el.hidden = true), 8000);
 }
 
-// Pop-up menu at a position (Open Recent, tab context menu); closes on any click or Escape
-function popup(x: number, y: number, items: { label: string; run: () => void }[], empty = '') {
+/** A menu item; `'-'` is a separator. `shortcut` is shown on the right (`Mod+S`). */
+type MenuItem = { label: string; run: () => void; shortcut?: string } | '-';
+
+// Pop-up menu at a position (Open Recent, tab context menu, ☰ menu); closes on any click or Escape
+function popup(x: number, y: number, items: MenuItem[], empty = '') {
   document.querySelector('.menu')?.remove();
   const menu = document.createElement('div');
   menu.className = 'menu';
   menu.setAttribute('role', 'menu');
   if (!items.length) menu.insertAdjacentHTML('beforeend', `<div class="empty">${empty}</div>`);
   for (const it of items) {
+    if (it === '-') {
+      menu.append(Object.assign(document.createElement('hr'), { role: 'separator' }));
+      continue;
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
     b.textContent = it.label;
+    if (it.shortcut) b.append(Object.assign(document.createElement('kbd'), { textContent: shortcutLabel(it.shortcut) }));
     b.addEventListener('click', it.run);
     menu.append(b);
   }
-  menu.style.left = `${x}px`;
   menu.style.top = `${y}px`;
   document.body.append(menu);
+  // keep it inside the window (the ☰ menu opens at the right edge)
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 8 - menu.offsetWidth))}px`;
   const close = () => {
     menu.remove();
     document.removeEventListener('click', close, true);
@@ -242,9 +251,9 @@ async function recentDocs(): Promise<Doc[]> {
 }
 
 let recentMenu: Doc[] = []; // what File → Open Recent shows (menu items are numbered)
-/** Desktop: File → Open Recent follows the list. */
+/** Desktop on macOS: File → Open Recent follows the list. */
 async function syncRecentMenu() {
-  if (!inTauri) return;
+  if (!inTauri || appMenu) return;
   recentMenu = await recentDocs();
   await invoke('set_recent_menu', { names: recentMenu.map((d) => d.name.replace(/\.md$/i, '')) }).catch(console.error);
 }
@@ -451,6 +460,37 @@ async function showRecent(button: HTMLElement) {
   );
 }
 
+/** Desktop: save what is pending, then end the app (closing the window, ⌘Q/Ctrl+Q, ☰ → Quit). */
+const quit = () => void save().finally(() => invoke('exit_app'));
+
+/** Desktop on Linux (and Windows): the ☰ menu in the toolbar instead of a native menu bar. */
+const appMenu = inTauri && !/Mac/.test(navigator.platform);
+
+/**
+ * Desktop on Linux (and Windows): no native menu bar; the ☰ button at the right end of the toolbar
+ * opens this menu instead. Edit (undo, copy, paste …) works with the usual keys.
+ */
+function showAppMenu(button: HTMLElement) {
+  const r = button.getBoundingClientRect();
+  const item = (id: string, label: string, shortcut?: string): MenuItem => ({ label, shortcut, run: () => run(id) });
+  popup(r.right, r.bottom + 4, [
+    item('new', 'New Tab', 'Mod+T'),
+    item('open', 'Open…', 'Mod+O'),
+    { label: 'Open Recent…', run: () => void showRecent(button).catch(report('Could not list recent documents')) },
+    item('save', 'Save', 'Mod+S'),
+    item('save_as', 'Save as…', 'Mod+Shift+S'),
+    item('reopen_tab', 'Reopen Closed Tab', 'Mod+Shift+T'),
+    '-',
+    item('choose_folder', 'Choose Documents Folder…'),
+    '-',
+    item('palette', 'Command Palette…', 'Mod+K'),
+    item('appearance', 'Appearance…'),
+    item('settings', 'Settings…', 'Mod+,'),
+    '-',
+    { label: 'Quit', shortcut: 'Mod+Q', run: quit },
+  ]);
+}
+
 /** What the desktop's `docs_move_to` did: `[old id, new id]` pairs, files left in the old folder and why. */
 type Moved = { folder: string; moved: [string, string][]; left: string[]; error: string | null };
 
@@ -599,6 +639,11 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'o') go('open');
   else if (k === 't') go(e.shiftKey ? 'reopen_tab' : 'new');
   else if (k === 'w') go('close_tab');
+  else if (k === 'q' && appMenu) {
+    // on macOS the native menu's ⌘Q does this
+    e.preventDefault();
+    quit();
+  }
   else if (e.key === 'Tab' && e.ctrlKey) go(e.shiftKey ? 'prev_tab' : 'next_tab');
   else if (/^[1-9]$/.test(k) && !e.shiftKey && !e.altKey) {
     const n = Number(k);
@@ -620,6 +665,11 @@ if (inTauri && /Mac/.test(navigator.platform)) {
   document.documentElement.classList.add('desktop-mac');
   document.querySelectorAll('.bar, .brand, .file, .actions, .tabbar').forEach((el) => el.setAttribute('data-tauri-drag-region', ''));
 }
+// Desktop elsewhere: the ☰ menu instead of a native menu bar
+if (appMenu) {
+  document.documentElement.classList.add('desktop-menu');
+  $('btn-menu').addEventListener('click', (e) => showAppMenu(e.currentTarget as HTMLElement));
+}
 onMenuCommand((id) => {
   if (id.startsWith('recent:')) {
     const doc = recentMenu[Number(id.slice(7))];
@@ -627,7 +677,7 @@ onMenuCommand((id) => {
   } else run(id);
 });
 onOpenRequest((doc) => queue('Could not open file', () => show(doc)));
-onCloseRequest(() => void save().finally(() => invoke('exit_app')));
+onCloseRequest(quit);
 
 // ---------------------------------------------------------------------------
 // Start
