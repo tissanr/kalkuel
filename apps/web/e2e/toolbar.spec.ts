@@ -47,13 +47,29 @@ test('reveal: stays while the pointer is over the toolbar or the Open dropdown i
   await expect(contents(page)).toBeHidden({ timeout: 4000 });
 });
 
-test('reveal: the editor and the tab bar do not move when the toolbar appears', async ({ page }) => {
+test('reveal: while hidden the toolbar slides away and the tab bar is at the top; shown, it is below the toolbar', async ({ page }) => {
   await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
-  const before = [await box(page, '.tabbar'), await box(page, '.cm-editor')];
+  const barHeight = (await box(page, '.bar'))!.height;
+  await expect.poll(async () => (await box(page, '.tabbar'))!.y).toBe(0);
+  const editorTop = (await box(page, '.cm-editor'))!.y;
   await page.mouse.move(600, 400);
   await page.mouse.move(610, 410);
   await expect(contents(page)).toBeVisible();
-  expect([await box(page, '.tabbar'), await box(page, '.cm-editor')]).toEqual(before);
+  await expect.poll(async () => (await box(page, '.bar'))!.y).toBe(0);
+  await expect.poll(async () => (await box(page, '.tabbar'))!.y).toBeCloseTo(barHeight, 0);
+  expect((await box(page, '.cm-editor'))!.y).toBeCloseTo(editorTop + barHeight, 0);
+  // and back up after typing
+  await page.mouse.click(610, 410);
+  await page.keyboard.type('x');
+  await expect.poll(async () => (await box(page, '.tabbar'))!.y).toBe(0);
+});
+
+test('reveal: it slides (animated), unless the system asks for reduced motion', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  await expect(page.locator('body')).toHaveClass(/tb-anim/);
+  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).transitionProperty)).toContain('margin-top');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await page.locator('.bar').evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
 });
 
 test('off: no toolbar, the tab bar is at the top, ⌘⇧B shows it, ⌘K and ⌘, still work', async ({ page }) => {
@@ -101,4 +117,24 @@ test('the mode is set on the settings page and survives a reload; tabs, status b
   await page.keyboard.press('Escape');
   await expect(page.locator('#minimap')).toBeHidden();
   await expect(page.locator('.tabbar')).toBeVisible();
+});
+
+// WebKit (the Linux app) sends mousemove when the page scrolls or changes under a still pointer,
+// and Hyprland when it hides the cursor while you type: those must not bring the toolbar back.
+test('reveal: a mousemove without a real move does not show it', async ({ page }) => {
+  await openDoc(page, 'a = 1', appearance({ toolbar: 'reveal' }));
+  const shown = () => page.evaluate(() => document.body.classList.contains('tb-shown'));
+  await page.mouse.click(610, 410); // into the editor; the pointer stays here
+  await page.keyboard.press('End');
+  await page.keyboard.type(' + 2');
+  await expect.poll(shown).toBe(false);
+  // what WebKit sends after typing: the pointer's unchanged position again
+  await page.evaluate(() => {
+    for (let i = 0; i < 3; i++) document.dispatchEvent(new MouseEvent('mousemove', { clientX: 610, clientY: 410, bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  expect(await shown()).toBe(false);
+  // a real move still shows it
+  await page.mouse.move(620, 420);
+  await expect.poll(shown).toBe(true);
 });

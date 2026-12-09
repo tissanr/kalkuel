@@ -4,7 +4,8 @@ import { current, onChange } from './appearance';
 /**
  * Toolbar modes. `data-toolbar` on <body> (set by appearance.ts) says which one; the class
  * `tb-shown` says the toolbar is visible right now (style.css does the rest).
- * - always: nothing to do. reveal: shown while the mouse moves, hidden again 1.5 s later or on typing.
+ * - always: nothing to do. reveal: shown while the mouse moves, hidden again 1.5 s later or on typing;
+ *   while hidden it is slid up out of the window and the tab bar moves to the top.
  * - off: no row at all; ⌘⇧B shows it for a while.
  */
 const HIDE_AFTER = 1500;
@@ -70,8 +71,29 @@ export function showToolbar() {
   show(pinned);
 }
 
+/**
+ * Only a real move counts. WebKit (the Linux app) also sends `mousemove` when the page scrolls or
+ * changes under a pointer that stands still (typing a new line), and Hyprland when it hides the
+ * cursor on a key press; those come with the same position as the last one.
+ */
+let lastX = NaN;
+let lastY = NaN;
+function moved(e: MouseEvent) {
+  if (e.clientX === lastX && e.clientY === lastY) return false;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  return true;
+}
+
 export function initToolbar() {
+  // Reveal slides the toolbar up by its own height (it wraps in narrow windows)
+  const setHeight = () => document.documentElement.style.setProperty('--bar-h', `${bar().offsetHeight}px`);
+  new ResizeObserver(setHeight).observe(bar());
+  setHeight();
+  // animate only from now on: the start is shown as it is
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('tb-anim')));
   document.addEventListener('mousemove', (e) => {
+    if (!moved(e)) return;
     if (mode() === 'off') {
       // only the traffic lights come back near the top edge
       if (!shown) setLights(e.clientY < 40);

@@ -4,7 +4,8 @@ import { openDoc } from './helpers';
 
 test.use({ viewport: { width: 1100, height: 700 } });
 
-const LIGHT = { 'kalkuel:appearance': JSON.stringify({ mode: 'light' }) };
+// the toolbar shown, to reach its ☰ (the desktop app starts in Reveal)
+const LIGHT = { 'kalkuel:appearance': JSON.stringify({ mode: 'light', toolbar: 'always' }) };
 
 /** Pretend to be the desktop app on `platform`; Rust commands are answered in memory and recorded in `__calls`. */
 async function fakeDesktop(page: Page, platform: string) {
@@ -105,4 +106,50 @@ test('desktop on Linux: Quit and Ctrl+Q save and end the app; no native menu is 
   await page.keyboard.press('Control+q');
   await expect.poll(() => calls(page)).toContain('exit_app');
   expect(await calls(page)).not.toContain('set_recent_menu');
+});
+
+const OFF = { 'kalkuel:appearance': JSON.stringify({ mode: 'light', toolbar: 'off' }) };
+
+test('toolbar off, browser: no ☰ in the tab bar', async ({ page }) => {
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('#tab-menu')).toBeHidden();
+});
+
+test('toolbar off, desktop on macOS: no ☰ in the tab bar', async ({ page }) => {
+  await fakeDesktop(page, 'MacIntel');
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('#tab-menu')).toBeHidden();
+});
+
+test('toolbar off, desktop on Linux: ☰ stays reachable at the right end of the tab bar', async ({ page }) => {
+  await fakeDesktop(page, 'Linux x86_64');
+  await openDoc(page, '1 + 1', OFF);
+  await expect(page.locator('.bar')).toBeHidden();
+  const tabMenu = page.locator('#tab-menu');
+  await expect(tabMenu).toBeVisible();
+  const box = (await tabMenu.boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(1100 - 50); // at the right edge
+  expect(box.y).toBeLessThan(10); // the tab bar is at the top
+  await tabMenu.click();
+  await expect(page.getByRole('menuitem', { name: /^Quit/ })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'shots/appmenu-toolbar-off.png', clip: { x: 600, y: 0, width: 500, height: 420 }, animations: 'disabled', caret: 'hide' });
+  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
+  await expect(page.locator('#settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // ⌘⇧B / Ctrl+⇧B brings the toolbar with its own ☰: then only that one is shown
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(menuButton(page)).toBeVisible();
+  await expect(tabMenu).toBeHidden();
+});
+
+test('the desktop app starts with the toolbar in Reveal, the browser with Always', async ({ page, browser }) => {
+  await fakeDesktop(page, 'Linux x86_64');
+  await openDoc(page, '1 + 1');
+  await expect(page.locator('body')).toHaveAttribute('data-toolbar', 'reveal');
+  const other = await browser.newPage();
+  await openDoc(other, '1 + 1');
+  await expect(other.locator('body')).toHaveAttribute('data-toolbar', 'always');
+  await other.close();
 });

@@ -110,8 +110,25 @@ button {
 .desktop-mac .bar {
   padding-left: 96px;
 }
-/* Toolbar modes (toolbar.ts). Reveal: the row stays, only its contents fade, so nothing below moves.
+/* Toolbar modes (toolbar.ts). Reveal: while hidden, the toolbar slides up out of the window (its
+   height is --bar-h, set by toolbar.ts) and the tab bar takes its place; its contents fade.
    Off: no row; ⌘⇧B shows it (body.tb-shown). Desktop on macOS: the tab bar then holds the traffic lights. */
+body[data-toolbar='reveal']:not(.tb-shown) .bar {
+  margin-top: calc(-1 * var(--bar-h, 53px));
+}
+/* animated only once the page is set up (body.tb-anim), so it does not slide at start */
+body.tb-anim .bar {
+  transition: margin-top 180ms ease;
+}
+body.tb-anim .tabbar {
+  transition: padding-left 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.tb-anim .bar,
+  body.tb-anim .tabbar {
+    transition: none;
+  }
+}
 body[data-toolbar='reveal'] .bar > * {
   opacity: 0;
   visibility: hidden;
@@ -129,7 +146,8 @@ body[data-toolbar='reveal'].tb-shown .bar > * {
 body[data-toolbar='off']:not(.tb-shown) .bar {
   display: none;
 }
-.desktop-mac body[data-toolbar='off']:not(.tb-shown) .tabbar {
+.desktop-mac body[data-toolbar='off']:not(.tb-shown) .tabbar,
+.desktop-mac body[data-toolbar='reveal']:not(.tb-shown) .tabbar {
   padding-left: 80px;
 }
 .brand {
@@ -412,7 +430,8 @@ svg {
   height: 12px;
 }
 .tab-close,
-#tab-new {
+#tab-new,
+#tab-menu {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -435,18 +454,30 @@ svg {
   opacity: 1;
 }
 .tab-close:hover,
-#tab-new:hover {
+#tab-new:hover,
+#tab-menu:hover {
   color: var(--text);
   background: var(--border);
 }
-#tab-new {
+#tab-new,
+#tab-menu {
   width: 26px;
   height: 26px;
   margin: 4px 8px;
 }
-#tab-new svg {
+#tab-new svg,
+#tab-menu svg {
   width: 15px;
   height: 15px;
+}
+/* ☰ at the right end of the tab bar: only on the desktop without a native menu bar, while the
+   toolbar (with its own ☰) is off and not shown */
+#tab-menu {
+  display: none;
+}
+.desktop-menu body[data-toolbar='off']:not(.tb-shown) #tab-menu {
+  display: inline-flex;
+  margin-left: auto;
 }
 
 .tab-rename {

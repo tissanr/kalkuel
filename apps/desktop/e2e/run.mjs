@@ -45,10 +45,29 @@ async function append(b, text) {
   await b.keys(text);
 }
 
+/**
+ * The app starts in Reveal: the toolbar is hidden, and a mouse move (also the real pointer over the
+ * test window) shows it for 1.5 s and slides the tab bar down. Ctrl+Shift+B pins it shown; it toggles,
+ * so press it again if that hid a pinned toolbar.
+ */
+async function pinToolbar(b) {
+  const shown = () => b.execute(() => document.body.dataset.toolbar === 'always' || document.body.classList.contains('tb-shown'));
+  await b.keys(['Control', 'Shift', 'b']);
+  if (!(await shown())) await b.keys(['Control', 'Shift', 'b']);
+  await b.waitUntil(shown, { timeoutMsg: 'toolbar not pinned by Ctrl+Shift+B' });
+  await b.pause(250); // the slide
+}
+
+/** Clicks a toolbar button (pins the toolbar first). */
+async function click(b, sel) {
+  await pinToolbar(b);
+  await (await b.$(sel)).click();
+}
+
 async function type(b, text) {
   // start from a new, empty document (the app opens with an example otherwise)
   await ready(b);
-  await b.$('#btn-new').click();
+  await click(b, '#btn-new');
   await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'Untitled.md', {
     timeoutMsg: 'New did not show Untitled.md',
   });
@@ -99,9 +118,10 @@ const tests = {
     await b.pause(500);
     assert.equal(await b.execute(() => document.querySelector('.cm-scroller').scrollTop), 0);
   },
-  async 'the toolbar mode set on the settings page changes the toolbar'(b) {
+  async 'the toolbar starts in Reveal, and the mode set on the settings page changes it'(b) {
     await ready(b);
-    assert.equal(await (await b.$('.bar')).isDisplayed(), true, 'toolbar is shown by default');
+    // the desktop app starts in Reveal: hidden until the mouse moves or Ctrl+Shift+B
+    assert.equal(await b.$('body').getAttribute('data-toolbar'), 'reveal', 'not Reveal by default');
     await b.keys(['Control', ',']);
     await (await b.$('#st-toolbar')).selectByAttribute('value', 'off');
     await b.waitUntil(async () => !(await (await b.$('.bar')).isDisplayed()), { timeoutMsg: 'toolbar did not go away in off' });
@@ -122,7 +142,7 @@ const tests = {
   },
   async 'on Linux the toolbar has the ☰ menu (no native menu bar)'(b) {
     await ready(b);
-    await (await b.$('#btn-menu')).click();
+    await click(b, '#btn-menu');
     const labels = await b.execute(() => [...document.querySelectorAll('.menu [role=menuitem]')].map((e) => e.firstChild.textContent));
     assert.deepEqual(labels.slice(0, 2), ['New Tab', 'Open…']);
     assert.equal(labels.at(-1), 'Quit');
@@ -131,11 +151,11 @@ const tests = {
   async 'theme toggle works'(b) {
     const seen = new Set();
     for (const mode of ['light', 'dark']) {
-      await (await b.$('#btn-theme')).click();
+      await click(b, '#btn-theme');
       await (await b.$(`[data-mode="${mode}"]`)).click();
       await b.pause(200);
       seen.add(await b.$('html').getAttribute('data-theme'));
-      await (await b.$('#btn-theme')).click(); // close the popover
+      await click(b, '#btn-theme'); // close the popover
     }
     assert.ok(seen.has('dark') && seen.has('light'), `themes seen: ${[...seen]}`);
   },
@@ -159,7 +179,7 @@ const tests = {
     writeFileSync(join(dir, 'ocean.json'), JSON.stringify({ name: 'Ocean', light: { bg: '#eef6fb' }, dark: { bg: '#0d1b28' } }));
     writeFileSync(join(dir, 'bad.json'), JSON.stringify({ name: 'Bad', light: { bg: 'url(x)' } }));
     await b.execute(() => window.dispatchEvent(new Event('focus'))); // the app re-reads the folder on focus
-    await b.$('#btn-theme').click();
+    await click(b, '#btn-theme');
     const ocean = await b.$('[data-theme-id="ocean"]');
     await ocean.waitForExist({ timeoutMsg: 'ocean.json not listed' });
     assert.match(await (await b.$('.ap-bad')).getText(), /bad\.json/);
@@ -192,7 +212,7 @@ const tests = {
     writeFileSync(join(config, 'current/theme.name'), 'one\n');
     const bg = () => b.execute(() => getComputedStyle(document.body).backgroundColor);
     await b.execute(() => window.dispatchEvent(new Event('focus')));
-    await b.$('#btn-theme').click();
+    await click(b, '#btn-theme');
     await (await b.$('[data-theme-id="omarchy-system"]')).waitForExist({ timeoutMsg: 'Omarchy (system) not offered' });
     await (await b.$('[data-theme-id="omarchy-system"]')).click();
     await b.waitUntil(async () => (await bg()) === 'rgb(16, 24, 32)', { timeoutMsg: `one not applied: ${await bg()}` });
@@ -229,7 +249,7 @@ const tests = {
   async 'New creates a second file'(b, _file, _env, docs) {
     await type(b, '# One');
     await b.waitUntil(() => existsSync(join(docs, 'One.md')), { timeoutMsg: `no One.md: ${files(docs)}` });
-    await b.$('#btn-new').click();
+    await click(b, '#btn-new');
     await b.waitUntil(() => files(docs).includes('Untitled.md'), { timeoutMsg: `no Untitled.md: ${files(docs)}` });
     assert.ok(files(docs).includes('One.md'), `One.md gone: ${files(docs)}`);
     assert.equal(readFileSync(join(docs, 'One.md'), 'utf8'), '# One');
@@ -286,6 +306,7 @@ const fileTests = {
   },
   async 'double-click on the tab name renames the file on disk'(b, file) {
     await b.waitUntil(async () => (await b.$('#filename').getProperty('textContent')) === 'launch.md', { timeoutMsg: 'file not opened' });
+    await pinToolbar(b); // otherwise the pointer moving to the tab slides the toolbar in and the tab away
     await (await b.$('.tab.active .tab-name')).doubleClick();
     await (await b.$('.tab-rename')).waitForExist({ timeoutMsg: 'no rename field' });
     await b.keys('renamed'); // the name is selected: typing replaces it (WebDriver's clear would blur the field)

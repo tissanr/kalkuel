@@ -1,0 +1,4 @@
+- 2026-12-09 · desktop · On Linux the ☰ menu stays reachable at the right end of the tab bar when the toolbar is off
+- 2026-12-09 · desktop · Toolbar Reveal works in the Linux app: typing no longer brings the toolbar back (WebKit/Hyprland send mouse moves without a real move)
+- 2026-12-09 · desktop · The desktop app starts with the toolbar in Reveal
+- 2026-12-09 · web · Toolbar Reveal: the hidden toolbar slides away and the tab bar moves up into its space (animated)
