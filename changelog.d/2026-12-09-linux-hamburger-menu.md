@@ -1,0 +1,1 @@
+- 2026-12-09 · desktop · On Linux the app has a ☰ menu in the toolbar instead of a native File/Edit/View menu bar; Ctrl+Q quits from the page
