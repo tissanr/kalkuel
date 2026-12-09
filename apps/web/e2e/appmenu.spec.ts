@@ -4,7 +4,8 @@ import { openDoc } from './helpers';
 
 test.use({ viewport: { width: 1100, height: 700 } });
 
-const LIGHT = { 'kalkuel:appearance': JSON.stringify({ mode: 'light' }) };
+// the toolbar shown, to reach its ☰ (the desktop app starts in Reveal)
+const LIGHT = { 'kalkuel:appearance': JSON.stringify({ mode: 'light', toolbar: 'always' }) };
 
 /** Pretend to be the desktop app on `platform`; Rust commands are answered in memory and recorded in `__calls`. */
 async function fakeDesktop(page: Page, platform: string) {
@@ -141,4 +142,14 @@ test('toolbar off, desktop on Linux: ☰ stays reachable at the right end of the
   await page.keyboard.press('Control+Shift+B');
   await expect(menuButton(page)).toBeVisible();
   await expect(tabMenu).toBeHidden();
+});
+
+test('the desktop app starts with the toolbar in Reveal, the browser with Always', async ({ page, browser }) => {
+  await fakeDesktop(page, 'Linux x86_64');
+  await openDoc(page, '1 + 1');
+  await expect(page.locator('body')).toHaveAttribute('data-toolbar', 'reveal');
+  const other = await browser.newPage();
+  await openDoc(other, '1 + 1');
+  await expect(other.locator('body')).toHaveAttribute('data-toolbar', 'always');
+  await other.close();
 });

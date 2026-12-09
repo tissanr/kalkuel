@@ -4,7 +4,8 @@ import { current, onChange } from './appearance';
 /**
  * Toolbar modes. `data-toolbar` on <body> (set by appearance.ts) says which one; the class
  * `tb-shown` says the toolbar is visible right now (style.css does the rest).
- * - always: nothing to do. reveal: shown while the mouse moves, hidden again 1.5 s later or on typing.
+ * - always: nothing to do. reveal: shown while the mouse moves, hidden again 1.5 s later or on typing;
+ *   while hidden it is slid up out of the window and the tab bar moves to the top.
  * - off: no row at all; ⌘⇧B shows it for a while.
  */
 const HIDE_AFTER = 1500;
@@ -85,6 +86,12 @@ function moved(e: MouseEvent) {
 }
 
 export function initToolbar() {
+  // Reveal slides the toolbar up by its own height (it wraps in narrow windows)
+  const setHeight = () => document.documentElement.style.setProperty('--bar-h', `${bar().offsetHeight}px`);
+  new ResizeObserver(setHeight).observe(bar());
+  setHeight();
+  // animate only from now on: the start is shown as it is
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('tb-anim')));
   document.addEventListener('mousemove', (e) => {
     if (!moved(e)) return;
     if (mode() === 'off') {

@@ -197,7 +197,8 @@ for (const [name, desktop] of [
 ] as const) {
   test(name, async ({ page }) => {
     if (desktop) await fakeDesktop(page, LONG_FOLDER);
-    await openDoc(page, '# Notes\n1 + 1', appearance({ mode: 'light' }));
+    // toolbar fixed to Always: the desktop app would start in Reveal
+    await openDoc(page, '# Notes\n1 + 1', appearance({ mode: 'light', toolbar: 'always' }));
     await page.keyboard.press('Control+,');
     if (desktop) await expect(page.locator('.st-path')).toHaveText(LONG_FOLDER);
     await page.locator('#settings h2', { hasText: 'Documents' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -205,7 +206,7 @@ for (const [name, desktop] of [
   });
 }
 
-// Toolbar modes (look at the images: the row keeps its height in reveal, is gone in off)
+// Toolbar modes (look at the images: reveal hidden and off have the tab bar at the top)
 test('toolbar-reveal-hidden', async ({ page }) => {
   await openDoc(page, SAMPLE, appearance({ mode: 'light', toolbar: 'reveal' }));
   await shot(page, 'toolbar-reveal-hidden');

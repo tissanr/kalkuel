@@ -23,7 +23,8 @@ export type Toolbar = 'always' | 'reveal' | 'off';
 export const APPEARANCE_KEY = 'kalkuel:appearance';
 const OLD_THEME_KEY = 'kalkuel:theme';
 
-export const DEFAULTS: Settings = { mode: 'auto', theme: 'kalkuel', accent: null, font: 'sans', size: 16, spacing: 'normal', minimap: true, toolbar: 'always' };
+/** The desktop app starts with the toolbar in Reveal (hidden while you write); the browser with Always. */
+export const DEFAULTS: Settings = { mode: 'auto', theme: 'kalkuel', accent: null, font: 'sans', size: 16, spacing: 'normal', minimap: true, toolbar: inTauri ? 'reveal' : 'always' };
 
 /** `kalkuel` = the values in style.css (no overrides). */
 export const THEMES: Record<string, ColourTheme> = {
